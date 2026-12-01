@@ -3,6 +3,7 @@ import { AnimatePresence, MotionConfig, motion } from "motion/react";
 
 import { Drawer } from "@/components/ui/drawer";
 import { SheetBawah } from "@/components/ui/sheet-bawah";
+import { TeksPotong } from "@/components/ui/tooltip";
 import { Modal } from "@/components/ui/modal";
 import { Struk, type StrukHandle } from "@/components/struk";
 import { Pill } from "@/components/ui/card";
@@ -469,7 +470,13 @@ export function StrukDrawer({
           if (pembayaranBuka) setPembayaranBuka(false);
           else onClose();
         }}
-        title="Detail Struk"
+        title={
+          sale ? (
+            <TeksPotong teks={sale.customer} />
+          ) : (
+            "Detail Struk"
+          )
+        }
         subtitle={sale ? `${sale.receiptNo} · ${setelan.receiptWidth}mm` : undefined}
         width="sm:max-w-[480px]"
         footer={

@@ -14,6 +14,11 @@ import {
    karena tes tidak boleh mengimpor konstanta dari halaman: kalau tandanya
    berubah, tes harus ikut gagal, bukan diam-diam menyalin nilai baru. */
 const TANPA_TAG_TAMPIL = "—";
+const NAMA_CUSTOMER_DUA_BARIS = [
+  "Sutorejo Tengah VI Gg 11 - Anak Bu Edi",
+  "Pantai Mentari Blok SF / 9",
+  "Mulyosari Utara XI / 58",
+];
 
 const NAMA_REGION_TABEL = "Tabel Detail Struk, geser horizontal untuk melihat kolom lainnya";
 
@@ -43,9 +48,74 @@ async function pastikanPerilakuTabelResponsif(page: import("@playwright/test").P
     `wrapper tidak menggulir horizontal pada lebar ${width}px`,
   ).toBeGreaterThan(ukuranRegion.clientWidth);
 
-  const baris = page.locator("tbody tr:not(:has(td[colspan]))").first();
+  const baris = page
+    .locator("tbody tr:not(:has(td[colspan]))")
+    .filter({ hasText: SALE_NAMA_PANJANG })
+    .first();
   await expect(baris, "struk fixture tidak muncul di tabel").toBeVisible();
   const customer = baris.locator("td").first();
+  const customerHeader = page.getByRole("columnheader", { name: "Customer" });
+  const lebarKolom = await page.locator("table colgroup col").first().evaluate((el) =>
+    Number.parseFloat(getComputedStyle(el).width),
+  );
+  const [headerBox, initialCellBox] = await Promise.all([
+    customerHeader.boundingBox(),
+    customer.boundingBox(),
+  ]);
+  expect(lebarKolom, `colgroup Customer bukan 190px pada ${width}px`).toBe(190);
+  expect(headerBox?.width, `header Customer bukan 190px pada ${width}px`).toBe(190);
+  expect(initialCellBox?.width, `sel Customer bukan 190px pada ${width}px`).toBe(190);
+  const namaCustomer = customer.locator("span").first();
+  await expect(namaCustomer, "nama Customer tidak tampak di sel pinned").toBeVisible();
+  const ukuranNama = await namaCustomer.evaluate((el) => ({
+    clientWidth: el.clientWidth,
+    scrollWidth: el.scrollWidth,
+  }));
+  expect(ukuranNama.clientWidth, `nama Customer terpotong sampai tidak terbaca pada ${width}px`).toBeGreaterThan(0);
+  expect(await namaCustomer.textContent()).toContain(SALE_NAMA_PANJANG);
+  const tinggiBaris = await page
+    .locator("tbody tr:not(:has(td[colspan]))")
+    .evaluateAll((rows) => rows.map((row) => Math.round(row.getBoundingClientRect().height)));
+  expect(new Set(tinggiBaris).size, `tinggi baris tidak konsisten pada ${width}px`).toBe(1);
+  for (const nama of NAMA_CUSTOMER_DUA_BARIS) {
+    const cellText = page
+      .locator("tbody tr:not(:has(td[colspan]))")
+      .filter({ hasText: nama })
+      .first()
+      .locator("td")
+      .first()
+      .locator("span");
+    await expect(cellText, `${nama} tidak tampil di pinned Customer ${width}px`).toHaveText(nama);
+    const tampilan = await cellText.evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const garis = [...range.getClientRects()]
+        .filter((rect) => rect.width > 0)
+        .map((rect) => Math.round(rect.top));
+      return {
+        clientWidth: el.clientWidth,
+        scrollWidth: el.scrollWidth,
+        clientHeight: el.clientHeight,
+        scrollHeight: el.scrollHeight,
+        lines: new Set(garis).size,
+      };
+    });
+    expect(tampilan.clientWidth, `${nama} tidak punya ruang teks pada ${width}px`).toBeGreaterThan(0);
+    expect(tampilan.scrollWidth, `${nama} terpotong horizontal pada ${width}px`).toBeLessThanOrEqual(
+      tampilan.clientWidth + 1,
+    );
+    expect(tampilan.scrollHeight, `${nama} terpotong vertikal pada ${width}px`).toBeLessThanOrEqual(
+      tampilan.clientHeight + 1,
+    );
+    expect(tampilan.lines, `${nama} tidak terbaca dalam maksimal dua baris pada ${width}px`).toBeLessThanOrEqual(2);
+    expect(tampilan.lines, `${nama} tidak dirender pada ${width}px`).toBeGreaterThan(0);
+  }
+  await expect(
+    page.getByTestId("detail-struk-scroll-fade"),
+    `fade scroll sisi kanan tidak terlihat pada ${width}px`,
+  ).toBeVisible();
+  await region.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `test-results/customer-column-${width}.png` });
   const sebelum = await customer.boundingBox();
   expect(sebelum, "sel Customer tidak punya kotak sebelum digeser").not.toBeNull();
 
@@ -104,6 +174,28 @@ async function pastikanPerilakuTabelResponsif(page: import("@playwright/test").P
     customerBox!.y + customerBox!.height / 2,
   );
   await expect(page.getByRole("dialog"), "tap pada baris tidak membuka drawer").toBeVisible();
+  const headerNama = page.getByRole("heading", { name: SALE_NAMA_PANJANG });
+  await expect(headerNama, "nama customer tidak menjadi judul drawer").toBeVisible();
+  const teksNamaHeader = headerNama.locator("span");
+  const ukuranNamaHeader = await teksNamaHeader.evaluate((el) => ({
+    clientWidth: el.clientWidth,
+    scrollWidth: el.scrollWidth,
+  }));
+  expect(ukuranNamaHeader.clientWidth, "judul customer drawer keluar dari area header").toBeGreaterThan(0);
+  expect(ukuranNamaHeader.scrollWidth, "nama panjang tidak dipotong dengan pola tooltip").toBeGreaterThan(
+    ukuranNamaHeader.clientWidth,
+  );
+  await teksNamaHeader.hover();
+  await expect(page.getByRole("tooltip"), "tooltip header tidak menampilkan nama lengkap").toHaveText(
+    SALE_NAMA_PANJANG,
+  );
+  const receiptMeta = page.getByText(/SH-20261006-0043\s*·\s*\d+mm/);
+  await expect(receiptMeta, "nomor struk dan lebar kertas tidak tersedia sebagai metadata").toBeVisible();
+  const [bobotNama, bobotMetadata] = await Promise.all([
+    headerNama.evaluate((el) => Number.parseInt(getComputedStyle(el).fontWeight, 10)),
+    receiptMeta.evaluate((el) => Number.parseInt(getComputedStyle(el).fontWeight, 10)),
+  ]);
+  expect(bobotNama, "nama customer harus lebih tebal daripada metadata struk").toBeGreaterThan(bobotMetadata);
 }
 
 /* Tes yang hanya jalan di proyek `mobile` (Pixel 7).
@@ -341,7 +433,15 @@ test.describe("mobile", () => {
   });
 
   test("tabel tetap dapat digeser dan interaksi baris aman di 320px dan 390px", async ({ page }) => {
-    await pakaiSupabasePalsu(page, { sales: [SALE_FIXTURE] });
+    const sales = [SALE_NAMA_PANJANG, ...NAMA_CUSTOMER_DUA_BARIS].map((customer_name, index) => ({
+      ...SALE_FIXTURE,
+      id: index + 1,
+      receipt_no: `SH-20261006-${String(43 + index).padStart(4, "0")}`,
+      customer_name,
+    }));
+    await pakaiSupabasePalsu(page, {
+      sales,
+    });
 
     for (const width of [320, 390]) {
       await pastikanPerilakuTabelResponsif(page, width);
@@ -440,11 +540,13 @@ test.describe("mobile", () => {
       const ukuranNama = await nama.evaluate((el) => ({
         scrollWidth: el.scrollWidth,
         clientWidth: el.clientWidth,
+        scrollHeight: el.scrollHeight,
+        clientHeight: el.clientHeight,
       }));
       expect(
-        ukuranNama.scrollWidth,
-        `nama fixture tidak terpotong pada lebar ${width}px; tooltip tidak sedang diuji`,
-      ).toBeGreaterThan(ukuranNama.clientWidth + 1);
+        ukuranNama.scrollHeight,
+        `nama fixture tidak terpotong vertikal pada lebar ${width}px; tooltip tidak sedang diuji`,
+      ).toBeGreaterThan(ukuranNama.clientHeight + 1);
 
       await nama.hover();
       const tip = page.getByRole("tooltip");

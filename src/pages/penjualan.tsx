@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Area,
   AreaChart,
@@ -25,7 +25,7 @@ import {
   type UbahStrukInput,
 } from "@/lib/supabase-tulis";
 import { IkonAksi, IkonHapusPermanen, IkonRestore } from "@/components/ui/ikon-aksi";
-import { TeksPotong } from "@/components/ui/tooltip";
+import { Tooltip as TooltipTeks } from "@/components/ui/tooltip";
 import { KotCard } from "@/components/kot-card";
 import { buildKitchenOrderTicket } from "@/lib/kot";
 import { StrukDrawer } from "@/components/struk-drawer";
@@ -73,6 +73,45 @@ const startOfDay = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDat
    yang gagal dimuat, dan "Tanpa tag" versi panjang memakan lebar kolom
    yang justru dibutuhkan tag yang benar. */
 const TANPA_TAG = "—";
+
+/* Customer column keeps two visible lines at a fixed height, so wrapped
+   names stay readable without making table rows uneven. Tooltip appears
+   only for the rare name that still exceeds those two lines. */
+function NamaCustomerPinned({ teks }: { teks: string }) {
+  const [terpotong, setTerpotong] = useState(false);
+  const teksRef = useRef<HTMLSpanElement | null>(null);
+
+  useLayoutEffect(() => {
+    const node = teksRef.current;
+    if (!node) return;
+    const ukur = () => setTerpotong(node.scrollHeight > node.clientHeight + 1);
+    ukur();
+    const observer = new ResizeObserver(ukur);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [teks]);
+
+  return (
+    <TooltipTeks teks={terpotong ? teks : ""}>
+      {(p) => (
+        <span
+          ref={(node) => {
+            teksRef.current = node;
+            p.ref.current = node;
+          }}
+          onMouseEnter={p.onMouseEnter}
+          onMouseLeave={p.onMouseLeave}
+          onFocus={p.onFocus}
+          onBlur={p.onBlur}
+          aria-describedby={p["aria-describedby"]}
+          className="line-clamp-2 block h-10 w-full text-sm leading-5"
+        >
+          {teks}
+        </span>
+      )}
+    </TooltipTeks>
+  );
+}
 
 /** "2026-09-30" dari Date lokal — dipakai untuk query rentang ke server. */
 const tgl = (d: Date) =>
@@ -1254,13 +1293,9 @@ export function PenjualanPage() {
                   }}
                   className="group cursor-pointer border-b border-border transition-colors last:border-0 hover:bg-muted/50"
                 >
-                  {/* Nama customer justru yang paling sering terpotong:
-                      "Puri Asri P3 No 32 Nenet" tidak muat di kolom 190px. Yang
-                      terpotong harus bisa dibaca utuh — itu gunanya
-                      TeksPotong, bukan atribut `title` browser yang
-                      muncul terlambat dan posisinya tidak bisa diatur. */}
+                  {/* Fixed two-line box keeps every row the same height. */}
                   <td className="sticky left-0 z-10 w-[190px] min-w-[190px] max-w-[190px] border-r border-border bg-card px-3 py-2.5 transition-colors group-hover:bg-muted/50">
-                    <TeksPotong teks={s.customer} maksLebar={166} />
+                    <NamaCustomerPinned teks={s.customer} />
                   </td>
                   <td className="py-2.5 font-medium figure">{s.receiptNo}</td>
                   <td className="py-2.5">
@@ -1347,6 +1382,7 @@ export function PenjualanPage() {
           {adaKolomLanjutan ? (
             <div
               aria-hidden="true"
+              data-testid="detail-struk-scroll-fade"
               className="pointer-events-none absolute inset-y-0 right-0 w-4 bg-gradient-to-l from-card to-transparent"
             />
           ) : null}
