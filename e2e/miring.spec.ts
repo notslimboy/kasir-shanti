@@ -15,6 +15,97 @@ import {
    berubah, tes harus ikut gagal, bukan diam-diam menyalin nilai baru. */
 const TANPA_TAG_TAMPIL = "—";
 
+const NAMA_REGION_TABEL = "Tabel Detail Struk, geser horizontal untuk melihat kolom lainnya";
+
+async function pastikanPerilakuTabelResponsif(page: import("@playwright/test").Page, width: number) {
+  await page.setViewportSize({ width, height: 900 });
+  await page.goto("/penjualan");
+  await page.waitForLoadState("networkidle");
+
+  const region = page.getByRole("region", { name: NAMA_REGION_TABEL });
+  await expect(region, `tabel tidak tampil pada lebar ${width}px`).toBeVisible();
+
+  const ukuranDokumen = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    clientWidth: document.documentElement.clientWidth,
+  }));
+  expect(
+    ukuranDokumen.scrollWidth,
+    `dokumen meluber horizontal pada lebar ${width}px`,
+  ).toBeLessThanOrEqual(ukuranDokumen.clientWidth + 1);
+
+  const ukuranRegion = await region.evaluate((el) => ({
+    scrollWidth: el.scrollWidth,
+    clientWidth: el.clientWidth,
+  }));
+  expect(
+    ukuranRegion.scrollWidth,
+    `wrapper tidak menggulir horizontal pada lebar ${width}px`,
+  ).toBeGreaterThan(ukuranRegion.clientWidth);
+
+  const baris = page.locator("tbody tr:not(:has(td[colspan]))").first();
+  await expect(baris, "struk fixture tidak muncul di tabel").toBeVisible();
+  const customer = baris.locator("td").first();
+  const sebelum = await customer.boundingBox();
+  expect(sebelum, "sel Customer tidak punya kotak sebelum digeser").not.toBeNull();
+
+  await region.evaluate((el) => {
+    el.scrollLeft = el.scrollWidth;
+  });
+  await expect
+    .poll(() => region.evaluate((el) => el.scrollLeft), {
+      message: `wrapper tidak benar-benar bergeser pada lebar ${width}px`,
+    })
+    .toBeGreaterThan(0);
+  const sesudah = await customer.boundingBox();
+  expect(sesudah, "sel Customer tidak punya kotak setelah digeser").not.toBeNull();
+  expect(
+    Math.abs(sesudah!.x - sebelum!.x),
+    `posisi Customer berubah setelah wrapper digeser pada lebar ${width}px`,
+  ).toBeLessThanOrEqual(1);
+
+  /* Pakai input sentuh Chromium sungguhan: swipe ke kiri harus menggulir
+     wrapper tanpa membuka drawer. Lalu satu tap biasa harus membukanya. */
+  await region.evaluate((el) => {
+    el.scrollLeft = 0;
+  });
+  await baris.scrollIntoViewIfNeeded();
+  const regionBox = await region.boundingBox();
+  const barisBox = await baris.boundingBox();
+  expect(regionBox, "wrapper tidak punya kotak untuk swipe").not.toBeNull();
+  expect(barisBox, "baris tidak punya kotak untuk swipe").not.toBeNull();
+  const x = Math.min(regionBox!.x + regionBox!.width - 20, regionBox!.x + 260);
+  const y = barisBox!.y + barisBox!.height / 2;
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ id: 1, x, y }],
+    });
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [{ id: 1, x: x - 100, y }],
+    });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  } finally {
+    await cdp.detach();
+  }
+  await expect
+    .poll(() => region.evaluate((el) => el.scrollLeft), {
+      message: `swipe tidak menggulir wrapper pada lebar ${width}px`,
+    })
+    .toBeGreaterThan(0);
+  await expect(page.getByRole("dialog"), "swipe membuka drawer secara tidak sengaja").toHaveCount(0);
+
+  const customerBox = await customer.boundingBox();
+  expect(customerBox, "sel Customer tidak punya kotak untuk tap").not.toBeNull();
+  await page.touchscreen.tap(
+    customerBox!.x + customerBox!.width / 2,
+    customerBox!.y + customerBox!.height / 2,
+  );
+  await expect(page.getByRole("dialog"), "tap pada baris tidak membuka drawer").toBeVisible();
+}
+
 /* Tes yang hanya jalan di proyek `mobile` (Pixel 7).
 
    Dua aturan tampilan yang dijaga di sini berasal dari keputusan desain,
@@ -94,10 +185,8 @@ test.describe("mobile", () => {
       customers: CUSTOMER_TAG_DI_ALIAS,
       customer_aliases: ALIAS_TAG_DI_ALIAS,
     });
-    /* Lebar tabel desktop (lg = 1024px). Di bawah itu tabel disembunyikan
-       dan diganti daftar kartu, jadi header kolomnya memang tidak ada
-       di DOM — bukan bug. Tes ini memeriksa tabel, jadi lebarnya
-       disetel ke lebar yang menampilkannya. */
+    /* Tetap gunakan desktop width untuk pemeriksaan isi tabel penuh; tes
+       mobile tersendiri memeriksa tabel yang sama di layar sempit. */
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto("/penjualan");
     await page.waitForLoadState("networkidle");
@@ -229,32 +318,105 @@ test.describe("mobile", () => {
       baris,
       "mencari area yang tidak ada tidak boleh menampilkan baris lain",
     ).toHaveCount(0);
-    /* Keadaan kosong dirender dua kali — tabel dan daftar kartu — jadi
-       teksnya perlu discope ke tabel. Tanpa itu, strict mode gagal
-       dengan dua kandidat dan tes-nya tidak pernah hijau. */
+    /* Scope ke tbody agar assertion tetap spesifik ke empty state tabel. */
     await expect(page.locator("tbody").getByText(/Tidak ada struk yang cocok/)).toBeVisible();
   });
 
   test("tag di layar sempit ikut tampil, dan ditandai bila tidak ada", async ({ page }) => {
-    /* Kolom tabel tidak ada di bawah lg, jadi daftar kartu yang harus
-       membawa tag juga. Kalau hanya tabelnya yang dapat, information
-       area hilang tepat di layar kasir yang paling sering dipakai. */
+    /* Tabel tunggal tetap membawa tag dan penanda tanpa area di layar sempit. */
     await page.setViewportSize({ width: 390, height: 900 });
     await pakaiSupabasePalsu(page, { sales: [SALE_FIXTURE, SALE_TANPA_TAG] });
     await page.goto("/penjualan");
     await page.waitForLoadState("networkidle");
 
-    const kartuTanpaTag = page
-      .locator("ul.lg\\:hidden li > div")
+    const barisTanpaTag = page
+      .locator("tbody tr")
       .filter({ hasText: SALE_TANPA_TAG.customer_name })
       .first();
-    await expect(kartuTanpaTag, "struk tanpa tag tidak muncul di daftar kartu").toBeVisible();
-    await expect(kartuTanpaTag, "tag tidak ikut ke daftar kartu di layar sempit").toContainText(
+    await expect(barisTanpaTag, "struk tanpa tag tidak muncul di tabel").toBeVisible();
+    await expect(barisTanpaTag, "tag tidak ikut ke tabel di layar sempit").toContainText(
       TANPA_TAG_TAMPIL,
     );
+    await expect(page.getByRole("columnheader", { name: /Tag/ })).toBeVisible();
   });
 
-  test("tooltip teks penuh muncul saat kursor di atas nama yang terpotong", async ({ page }) => {
+  test("tabel tetap dapat digeser dan interaksi baris aman di 320px dan 390px", async ({ page }) => {
+    await pakaiSupabasePalsu(page, { sales: [SALE_FIXTURE] });
+
+    for (const width of [320, 390]) {
+      await pastikanPerilakuTabelResponsif(page, width);
+    }
+  });
+
+  test("header Customer mengurutkan saat ditap di mobile dan tablet", async ({ page }) => {
+    const sales = [
+      { ...SALE_FIXTURE, id: 901, receipt_no: "SH-20261006-0901", customer_name: "Zeta Sort Mobile" },
+      { ...SALE_FIXTURE, id: 902, receipt_no: "SH-20261006-0902", customer_name: "Alpha Sort Mobile" },
+    ];
+    await pakaiSupabasePalsu(page, { sales });
+
+    for (const width of [320, 390, 768]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto("/penjualan");
+      await page.waitForLoadState("networkidle");
+
+      const region = page.getByRole("region", { name: NAMA_REGION_TABEL });
+      const header = page.getByRole("columnheader", { name: "Customer" });
+      const tombol = header.getByRole("button", { name: "Customer" });
+      const baris = page.locator("tbody tr:not(:has(td[colspan]))");
+      await expect(region).toBeVisible();
+      await expect(header).toHaveAttribute("aria-sort", "none");
+      await expect(baris).toHaveCount(2);
+
+      const tapHeader = async () => {
+        await tombol.scrollIntoViewIfNeeded();
+        const kotak = await tombol.boundingBox();
+        expect(kotak, `tombol sort Customer tidak punya kotak pada ${width}px`).not.toBeNull();
+        await page.touchscreen.tap(
+          kotak!.x + kotak!.width / 2,
+          kotak!.y + kotak!.height / 2,
+        );
+      };
+
+      await tapHeader();
+      await expect(header, `tap Customer tidak mengaktifkan sort pada ${width}px`).toHaveAttribute(
+        "aria-sort",
+        "ascending",
+      );
+      const panah = header.locator('span[aria-hidden="true"]');
+      await expect(panah).toHaveCSS("opacity", "1");
+      const [headerBox, panahBox] = await Promise.all([header.boundingBox(), panah.boundingBox()]);
+      expect(headerBox, "header sticky tidak punya kotak").not.toBeNull();
+      expect(panahBox, "panah sort tidak punya kotak").not.toBeNull();
+      expect(panahBox!.x).toBeGreaterThanOrEqual(headerBox!.x - 1);
+      expect(panahBox!.x + panahBox!.width).toBeLessThanOrEqual(headerBox!.x + headerBox!.width + 1);
+      await expect(baris.nth(0).locator("td").first()).toContainText("Alpha Sort Mobile");
+      await expect(baris.nth(1).locator("td").first()).toContainText("Zeta Sort Mobile");
+
+      const xSebelumScroll = headerBox!.x;
+      await region.evaluate((el) => {
+        el.scrollLeft = el.scrollWidth;
+      });
+      await expect.poll(() => region.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+      const headerSetelahScroll = await header.boundingBox();
+      expect(headerSetelahScroll, "header Customer hilang setelah scroll").not.toBeNull();
+      expect(
+        Math.abs(headerSetelahScroll!.x - xSebelumScroll),
+        `header Customer bergeser pada ${width}px`,
+      ).toBeLessThanOrEqual(1);
+
+      await tapHeader();
+      await expect(header, `tap header sticky tidak mengubah sort pada ${width}px`).toHaveAttribute(
+        "aria-sort",
+        "descending",
+      );
+      await expect(panah).toHaveCSS("opacity", "1");
+      await expect(baris.nth(0).locator("td").first()).toContainText("Zeta Sort Mobile");
+      await expect(baris.nth(1).locator("td").first()).toContainText("Alpha Sort Mobile");
+    }
+  });
+
+  test("tooltip nama terpotong tetap membuka teks penuh di layar sempit", async ({ page }) => {
     /* Atribut `title` bawaan browser tidak bisa diuji seperti ini: ia
        tidak pernah masuk ke DOM, muncul setelah jeda, dan posisinya
        dikendalikan sistem operasi. Tooltip di aplikasi ini elemen
@@ -262,94 +424,44 @@ test.describe("mobile", () => {
     await pakaiSupabasePalsu(page, {
       sales: [{ ...SALE_FIXTURE, customer_name: SALE_NAMA_PANJANG }],
     });
-    /* Lebar tabel desktop. Di bawah lg nama customer tidak pernah
-       terpotong, jadi tidak ada yang perlu tooltip dan tes ini akan
-       mengukur halaman yang memang tidak salah. */
-    await page.setViewportSize({ width: 1280, height: 900 });
-    await page.goto("/penjualan");
-    await page.waitForLoadState("networkidle");
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto("/penjualan");
+      await page.waitForLoadState("networkidle");
 
-    /* Di dalam tabel saja. Nama yang sama juga dirender di daftar kartu
-       (yang tersembunyi di lebar ini), jadi `getByText` tanpa batas
-       akan mengambil yang mana saja yang kebetulan lebih dulu. */
-    const nama = page.locator("tbody").getByText(SALE_NAMA_PANJANG).first();
-    await expect(nama).toBeVisible();
-    /* Aturan dari komponen: `title` tidak boleh dipasang. Kalau
-       dikembalikan, tooltip hilang dan test ini gagal dengan pesan
-       yang menyebut alasannya. */
-    await expect(nama, "elemen memakai atribut title, bukan komponen tooltip").not.toHaveAttribute(
-      "title",
-    );
+      const region = page.getByRole("region", { name: NAMA_REGION_TABEL });
+      const nama = page.locator("tbody").getByText(SALE_NAMA_PANJANG).first();
+      await expect(region, `tabel tidak tampil pada lebar ${width}px`).toBeVisible();
+      await expect(nama, "nama Customer tidak tampil dalam tabel").toBeVisible();
+      await expect(nama, "elemen memakai atribut title, bukan komponen tooltip").not.toHaveAttribute(
+        "title",
+      );
 
-    await nama.hover();
-    const tip = page.getByRole("tooltip");
-    await expect(tip, "hover tidak memunculkan tooltip teks penuh").toBeVisible();
-    await expect(tip).toHaveText(SALE_NAMA_PANJANG);
+      const ukuranNama = await nama.evaluate((el) => ({
+        scrollWidth: el.scrollWidth,
+        clientWidth: el.clientWidth,
+      }));
+      expect(
+        ukuranNama.scrollWidth,
+        `nama fixture tidak terpotong pada lebar ${width}px; tooltip tidak sedang diuji`,
+      ).toBeGreaterThan(ukuranNama.clientWidth + 1);
 
-    /* Tooltip harus keluar dari wadah tabel. Tabel memakai
-       overflow-x-auto; tooltip yang ikut terpotong di dalamnya membuat
-       kasir tidak pernah melihat teks yang dicari. */
-    const diDalamWadah = await tip.evaluate((el) => {
-      let n: HTMLElement | null = el.parentElement;
-      while (n) {
-        if (n.tagName === "TABLE" || n.classList.contains("overflow-x-auto")) return true;
-        n = n.parentElement;
-      }
-      return false;
-    });
-    expect(diDalamWadah, "tooltip dirender di dalam wadah yang memotong isinya").toBe(false);
-  });
+      await nama.hover();
+      const tip = page.getByRole("tooltip");
+      await expect(tip, "hover tidak memunculkan tooltip teks penuh").toBeVisible();
+      await expect(tip).toHaveText(SALE_NAMA_PANJANG);
 
-  /* 320px adalah iPhone SE 1st gen — masih dipakai kasir yang HP-nya
-     kecil. Di lebar ini label waktu penuh ("6 Oktober 2026, 09:49")
-     melebihi lebar baris dan terpotong jadi "6 Okt...", sehingga
-     tanggal hilang justru di layar yang paling sempit. */
-  test("kartu struk tidak meluber dan tanggalnya utuh di 320px", async ({ page }) => {
-    await page.setViewportSize({ width: 320, height: 900 });
-    /* Satu struk di fixture. Tanpa ini daftar kartu kosong dan test-nya
-       mengukur halaman kosong — hijau tanpa menguji apa pun. */
-    await pakaiSupabasePalsu(page, { sales: [SALE_FIXTURE] });
-    await page.goto("/penjualan");
-    await page.waitForLoadState("networkidle");
-
-    /* Fixture hanya punya satu struk. Satu sudah cukup: yang diperiksa
-       adalah lebarnya, bukan banyaknya. */
-    const kartu = page.locator("ul.lg\\:hidden li > div").first();
-    await expect(
-      kartu,
-      "kartu struk tidak muncul di layar sempit — daftar kartu hilang, tabel masih ada",
-    ).toBeVisible();
-
-    /* Element-level check, bukan scrollWidth dokumen: dokumen yang
-       meluber bisa dipaksa menggulir horizontal, dan kasir tidak akan
-       pernah kegeser-kiri untuk mencari aksi di kanan kartu. */
-    const { cardRight, viewport } = await kartu.evaluate((el) => ({
-      cardRight: el.getBoundingClientRect().right,
-      viewport: document.documentElement.clientWidth,
-    }));
-    expect(
-      cardRight,
-      "kartu struk meluber keluar layar — tombol Hapus jadi tidak bisa ditekan",
-    ).toBeLessThanOrEqual(viewport + 1);
-
-    /* Tanggal harus tampil utuh, bukan terpotong dengan ellipsis.
-       toBeVisible + teks yang bukan terpotong: kalau nama bulan
-       kembali jadi penuh, teks aslinya masih ada di DOM meski
-       terpotong visual, jadi yang diperiksa adalah teks yang benar-benar
-       dirender lewat scrollWidth vs clientWidth. */
-    const waktu = kartu.locator("span.figure").last();
-    const waktuRingkas = await waktu.evaluate((el) => ({
-      teks: el.textContent ?? "",
-      truncated: el.scrollWidth > el.clientWidth + 1,
-    }));
-    expect(
-      waktuRingkas.teks,
-      "label waktu yang muncul bukan bentuk ringkas — di 320px label penuh terpotong",
-    ).toMatch(/^\d{1,2} [A-Za-z]{3} \d{2}:\d{2}$/);
-    expect(
-      waktuRingkas.truncated,
-      `waktu "${waktuRingkas.teks}" terpotong — tanggal tidak terbaca`,
-    ).toBe(false);
+      /* Tooltip portal harus berada di luar wrapper yang memotong tabel. */
+      const diDalamWadah = await tip.evaluate((el) => {
+        let n: HTMLElement | null = el.parentElement;
+        while (n) {
+          if (n.tagName === "TABLE" || n.classList.contains("overflow-x-auto")) return true;
+          n = n.parentElement;
+        }
+        return false;
+      });
+      expect(diDalamWadah, "tooltip dirender di dalam wrapper scroll yang memotong isinya").toBe(false);
+    }
   });
 
   /* Topbar mobile.

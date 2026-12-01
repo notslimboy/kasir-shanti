@@ -163,7 +163,29 @@ export function PenjualanPage() {
      hanya rentang tanggal dan customer di bagian atas. */
   const [cari, setCari] = useState("");
   const { urutan, toggle } = useUrutan();
+  const tabelScrollRef = useRef<HTMLDivElement | null>(null);
+  const [adaKolomLanjutan, setAdaKolomLanjutan] = useState(false);
+  const posisiAwalPointer = useRef<{ x: number; y: number } | null>(null);
+  const abaikanKlikSetelahGeser = useRef(false);
   const data = useData();
+
+  /* Petunjuk tepi hanya muncul kalau masih ada kolom di kanan. */
+  useEffect(() => {
+    const node = tabelScrollRef.current;
+    if (!node) return;
+    const perbarui = () => {
+      setAdaKolomLanjutan(node.scrollLeft + node.clientWidth < node.scrollWidth - 1);
+    };
+    perbarui();
+    node.addEventListener("scroll", perbarui, { passive: true });
+    const observer = new ResizeObserver(perbarui);
+    observer.observe(node);
+    if (node.firstElementChild) observer.observe(node.firstElementChild);
+    return () => {
+      node.removeEventListener("scroll", perbarui);
+      observer.disconnect();
+    };
+  }, []);
 
   /* Tab Harian/Mingguan/Bulanan hanya memilih preset. Rentang yang aktif
      selalu dibaca dari kalender, jadi angka dan tanggal tidak pernah
@@ -1142,21 +1164,63 @@ export function PenjualanPage() {
           ) : null}
         </div>
 
-        {/* Tabel 7 kolom butuh min-w 780px. Di HP itu berarti tabel melebar
-            dua kali lipat layar dan kasir harus menggulir horizontal untuk
-            membaca nomor struk — posisi yang tidak mungkin dipakai sambil
-           tusuk order. Jadi di bawah lg tabel disembunyikan dan diganti
-            daftar kartu: satu struk = satu kartu, isinya ditumpuk
-            vertikal sehingga tidak ada yang terpotong. */}
-        <div className="hidden overflow-x-auto lg:block">
-          <table className="w-full min-w-[780px] text-sm">
+        {/* Customer jadi kolom pertama agar tetap terbaca sejak posisi awal.
+            Tabel tunggal dipakai di semua layar; sisanya digeser horizontal. */}
+        <div className="relative min-w-0">
+          <div
+            ref={tabelScrollRef}
+            tabIndex={0}
+            role="region"
+            aria-label="Tabel Detail Struk, geser horizontal untuk melihat kolom lainnya"
+            className="overflow-x-auto overscroll-x-contain [scroll-padding-left:190px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2"
+            onPointerDownCapture={(e) => {
+              posisiAwalPointer.current = { x: e.clientX, y: e.clientY };
+              abaikanKlikSetelahGeser.current = false;
+            }}
+            onPointerMoveCapture={(e) => {
+              const awal = posisiAwalPointer.current;
+              if (!awal) return;
+              if (Math.hypot(e.clientX - awal.x, e.clientY - awal.y) > 8) {
+                abaikanKlikSetelahGeser.current = true;
+              }
+            }}
+            onPointerUpCapture={() => {
+              posisiAwalPointer.current = null;
+            }}
+            onPointerCancelCapture={() => {
+              posisiAwalPointer.current = null;
+            }}
+            onClickCapture={(e) => {
+              /* `detail === 0` adalah aktivasi keyboard; jangan menahannya. */
+              if (abaikanKlikSetelahGeser.current && e.detail !== 0) {
+                e.preventDefault();
+                e.stopPropagation();
+                abaikanKlikSetelahGeser.current = false;
+              }
+            }}
+          >
+            <table className="w-full min-w-[1040px] table-fixed text-sm">
+              <colgroup>
+                <col className="w-[190px]" />
+                <col className="w-[170px]" />
+                <col className="w-[130px]" />
+                <col className="w-[170px]" />
+                <col className="w-[130px]" />
+                <col className="w-[130px]" />
+                <col className="w-[120px]" />
+              </colgroup>
             <thead>
               <tr className="border-b border-border text-left text-[11px] uppercase tracking-wider text-muted-foreground">
+                <SortableTh
+                  kolom="customer"
+                  urutan={urutan}
+                  onToggle={toggle}
+                  className="sticky left-0 z-20 w-[190px] min-w-[190px] max-w-[190px] border-r border-border bg-card"
+                >
+                  Customer
+                </SortableTh>
                 <SortableTh kolom="no" urutan={urutan} onToggle={toggle}>
                   No Struk
-                </SortableTh>
-                <SortableTh kolom="customer" urutan={urutan} onToggle={toggle}>
-                  Customer
                 </SortableTh>
                 <SortableTh kolom="tag" urutan={urutan} onToggle={toggle}>
                   Tag
@@ -1188,17 +1252,17 @@ export function PenjualanPage() {
                       setStrukAktif(s);
                     }
                   }}
-                  className="cursor-pointer border-b border-border transition-colors last:border-0 hover:bg-muted/50"
+                  className="group cursor-pointer border-b border-border transition-colors last:border-0 hover:bg-muted/50"
                 >
-                  <td className="py-2.5 font-medium figure">{s.receiptNo}</td>
                   {/* Nama customer justru yang paling sering terpotong:
-                      "Puri Asri P3 No 32 Nenet" tidak muat di 220px. Yang
+                      "Puri Asri P3 No 32 Nenet" tidak muat di kolom 190px. Yang
                       terpotong harus bisa dibaca utuh — itu gunanya
                       TeksPotong, bukan atribut `title` browser yang
                       muncul terlambat dan posisinya tidak bisa diatur. */}
-                  <td className="py-2.5 max-w-[220px]">
-                    <TeksPotong teks={s.customer} />
+                  <td className="sticky left-0 z-10 w-[190px] min-w-[190px] max-w-[190px] border-r border-border bg-card px-3 py-2.5 transition-colors group-hover:bg-muted/50">
+                    <TeksPotong teks={s.customer} maksLebar={166} />
                   </td>
+                  <td className="py-2.5 font-medium figure">{s.receiptNo}</td>
                   <td className="py-2.5">
                     {s.tag ? (
                       <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs font-semibold text-muted-foreground">
@@ -1279,124 +1343,14 @@ export function PenjualanPage() {
               ) : null}
             </tbody>
           </table>
-        </div>
-
-        {/* Daftar kartu — padanan tabel di bawah lg. */}
-        <ul className="space-y-2 lg:hidden">
-          {barisDetail.map((s) => (
-            <li key={s.receiptNo}>
-              <div
-                onClick={() => setStrukAktif(s)}
-                tabIndex={0}
-                role="button"
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    setStrukAktif(s);
-                  }
-                }}
-                className="cursor-pointer rounded-2xl border border-border bg-card p-3 text-left transition-colors active:bg-muted/60"
-              >
-                {/* Tiga baris, diurutkan dari yang paling sering dicari kasir ke yang
-                    paling jarang: siapa, berapa, struk mana, lalu status
-                    dan aksi.
-
-                    Versi sebelumnya menaruh no struk + total di baris
-                    pertama dengan nomor diratakan ke kanan. Akibatnya
-                    customer melorot ke baris kedua sementara baris
-                    pertama tetap tidak seimbang: tidak ada yang jelas
-                    mana yang utama, dan nomor struk terbaca sebagai
-                    milik total. Kasir mencari struk berdasarkan nama,
-                    bukan nomor. */}
-                <div className="flex items-baseline justify-between gap-3">
-                  <span className="min-w-0 flex-1 text-sm font-semibold">
-                    <TeksPotong teks={s.customer} />
-                  </span>
-                  <span className="shrink-0 text-base font-bold figure">
-                    {rupiah(s.total)}
-                  </span>
-                </div>
-
-                {/* Baris 2: no struk + tag area. Keduanya pengenal, jadi sebaris: tag
-                    di sebelah nomor struk langsung dibaca sebagai milik
-                    struk itu, dan tidak menambah tinggi kartu. */}
-                <div className="mt-1 flex items-center gap-2">
-                  <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground figure">
-                    {s.receiptNo}
-                  </span>
-                  {s.tag ? (
-                    <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">
-                      {s.tag}
-                    </span>
-                  ) : (
-                    <span className="shrink-0 text-xs text-muted-foreground/60">
-                      {TANPA_TAG}
-                    </span>
-                  )}
-                </div>
-
-                {/* Baris 3: waktu, status, aksi. Timestamp pakai bentuk
-                    ringkas — "6 Oktober 2026, 09:49" tidak muat berdampingan
-                    dengan tombol Hapus di 320px dan berakhir terpotong jadi
-                    "6 Okt...", jadi tanggalnya hilang justru di layar
-                    terkecil.
-
-                    `flex-wrap` pasangan dari `whitespace-nowrap` di Pill:
-                    kalau ruang benar-benar habis, yang berpindah baris adalah
-                    seluruh pill, bukan tulisannya. */}
-                <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <span className="text-xs text-muted-foreground figure">
-                    {s.completedAtShort}
-                  </span>
-                  {s.status === "lunas" && <Pill tone="success">Lunas</Pill>}
-                  {s.status === "belum" && <Pill tone="warning">Belum Lunas</Pill>}
-                  {s.status === "terhapus" && <Pill tone="danger">Terhapus</Pill>}
-                  <div
-                    className="ml-auto shrink-0"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    {s.status === "terhapus" ? (
-                      <div className="flex items-center gap-1.5">
-                        <IkonAksi
-                          label={"Kembalikan struk " + s.receiptNo + " ke tab Aktif"}
-                          title="Kembalikan ke Aktif"
-                          onClick={() => void jalankan(s, "restore")}
-                          disabled={sedangProses === s.id}
-                        >
-                          <IkonRestore />
-                        </IkonAksi>
-                        <IkonAksi
-                          label={"Hapus permanen struk " + s.receiptNo}
-                          title="Hapus permanen — tidak bisa dikembalikan"
-                          nada="hapus"
-                          onClick={() => setKonfirmasiPermanen(s)}
-                          disabled={sedangProses === s.id}
-                        >
-                          <IkonHapusPermanen />
-                        </IkonAksi>
-                      </div>
-                    ) : (
-                      <button
-                        onClick={() => setKonfirmasi(s)}
-                        disabled={sedangProses === s.id}
-                        className="h-9 rounded-full border border-border px-3.5 text-xs font-semibold text-muted-foreground transition-colors active:border-destructive active:text-destructive disabled:opacity-40"
-                      >
-                        Hapus
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
-            </li>
-          ))}
-          {barisDetail.length === 0 ? (
-            <li className="rounded-2xl border border-dashed border-input py-10 text-center text-sm text-muted-foreground">
-              {cari.trim()
-                ? `Tidak ada struk yang cocok dengan "${cari.trim()}".`
-                : "Tidak ada struk pada rentang dan filter ini."}
-            </li>
+          </div>
+          {adaKolomLanjutan ? (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 right-0 w-4 bg-gradient-to-l from-card to-transparent"
+            />
           ) : null}
-        </ul>
+        </div>
       </Card>
 
       <StrukDrawer
