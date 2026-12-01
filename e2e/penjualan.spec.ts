@@ -216,16 +216,21 @@ test("memilih rentang custom menarik datanya sebelum tombol Terapkan", async ({ 
   await page.waitForLoadState("networkidle");
   const sebelum = tarikanSales;
 
-  /* Dua tanggal yang tidak mungkin sama dengan preset mana pun: H-3 dan H-2.
-     Rentangnya jadi 2 hari, dan itu bisa diperiksa dari chip di layar. */
-  const hari = (n: number) => {
+  /* Dua tanggal yang tidak mungkin sama dengan preset mana pun, dan yang
+     rentangnya 2 hari sehingga bisa diperiksa dari chip di layar.
+
+     Sengaja hari ke-1 dan ke-2 bulan berjalan, bukan H-3/H-2: kalender terbuka
+     di bulan berjalan, jadi tanggal dari bulan sebelumnya tidak dirender sama
+     sekali. Dengan H-3/H-2 tes ini merah di setiap awal bulan (tanggal 1-3),
+     dan itu kegagalan kalender, bukan kegagalan aplikasi. */
+  const tanggalBulanIni = (hari: number) => {
     const d = new Date();
-    return new Date(d.getFullYear(), d.getMonth(), d.getDate() - n).toDateString();
+    return new Date(d.getFullYear(), d.getMonth(), hari).toDateString();
   };
 
   await page.getByRole("button", { name: "Pilih rentang tanggal" }).click();
-  await page.locator(`[data-day="${hari(3)}"]`).click();
-  await page.locator(`[data-day="${hari(2)}"]`).click();
+  await page.locator(`[data-day="${tanggalBulanIni(1)}"]`).click();
+  await page.locator(`[data-day="${tanggalBulanIni(2)}"]`).click();
 
   /* Jeda antara klik tanggal kedua dan "Terapkan" dipakai untuk menarik
      datanya. Diperiksa SEBELUM menekan Terapkan: kalau penarikannya baru
