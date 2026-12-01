@@ -74,9 +74,8 @@ const startOfDay = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDat
    yang justru dibutuhkan tag yang benar. */
 const TANPA_TAG = "—";
 
-/* Customer column keeps two visible lines at a fixed height, so wrapped
-   names stay readable without making table rows uneven. Tooltip appears
-   only for the rare name that still exceeds those two lines. */
+/* Customer column wraps naturally to two lines. Tooltip appears only for
+   the rare name that exceeds the visible line clamp. */
 function NamaCustomerPinned({ teks }: { teks: string }) {
   const [terpotong, setTerpotong] = useState(false);
   const teksRef = useRef<HTMLSpanElement | null>(null);
@@ -104,7 +103,7 @@ function NamaCustomerPinned({ teks }: { teks: string }) {
           onFocus={p.onFocus}
           onBlur={p.onBlur}
           aria-describedby={p["aria-describedby"]}
-          className="line-clamp-2 block h-10 w-full text-sm leading-5"
+          className="line-clamp-2 w-full text-sm leading-5"
         >
           {teks}
         </span>
@@ -1143,7 +1142,7 @@ export function PenjualanPage() {
 
       {/* detail struk */}
       <Card
-        className="mt-4"
+        className="mt-4 px-3 py-5 sm:p-5"
         title="Detail Struk"
         /* `self-start`: Tabs di header Card yang melebar penuh menyisakan
            ruang kosong setelah tab terakhir. */
@@ -1293,12 +1292,13 @@ export function PenjualanPage() {
                   }}
                   className="group cursor-pointer border-b border-border transition-colors last:border-0 hover:bg-muted/50"
                 >
-                  {/* Fixed two-line box keeps every row the same height. */}
-                  <td className="sticky left-0 z-10 w-[190px] min-w-[190px] max-w-[190px] border-r border-border bg-card px-3 py-2.5 transition-colors group-hover:bg-muted/50">
+                  {/* Vertical padding sets single-line rows to 44px; wrapped
+                      names grow only for their second line. */}
+                  <td className="sticky left-0 z-10 w-[190px] min-w-[190px] max-w-[190px] border-r border-border bg-card px-3 py-[11px] transition-colors group-hover:bg-muted/50">
                     <NamaCustomerPinned teks={s.customer} />
                   </td>
-                  <td className="py-2.5 font-medium figure">{s.receiptNo}</td>
-                  <td className="py-2.5">
+                  <td className="py-1 text-xs font-normal text-muted-foreground figure">{s.receiptNo}</td>
+                  <td className="py-1">
                     {s.tag ? (
                       <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs font-semibold text-muted-foreground">
                         {s.tag}
@@ -1307,14 +1307,14 @@ export function PenjualanPage() {
                       <span className="text-muted-foreground/60">{TANPA_TAG}</span>
                     )}
                   </td>
-                  <td className="py-2.5 text-muted-foreground figure">{s.completedAt}</td>
-                  <td className="py-2.5 pr-5 text-right font-semibold figure">{rupiah(s.total)}</td>
-                  <td className="py-2.5 pl-5">
+                  <td className="py-1 text-muted-foreground figure">{s.completedAt}</td>
+                  <td className="py-1 pr-5 text-right font-semibold figure">{rupiah(s.total)}</td>
+                  <td className="py-1 pl-5">
                     {s.status === "lunas" && <Pill tone="success">Lunas</Pill>}
                     {s.status === "belum" && <Pill tone="warning">Belum Lunas</Pill>}
                     {s.status === "terhapus" && <Pill tone="danger">Terhapus</Pill>}
                   </td>
-                  <td className="py-2.5 text-right">
+                  <td className="py-1 text-right">
                     {/* `stopPropagation` wajib: seluruh baris ini adalah
                         tombol besar yang membuka detail struk. Tanpa
                         penghentian, klik "Hapus" akan membuka drawer DAN

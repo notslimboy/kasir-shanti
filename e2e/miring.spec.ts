@@ -75,8 +75,19 @@ async function pastikanPerilakuTabelResponsif(page: import("@playwright/test").P
   expect(await namaCustomer.textContent()).toContain(SALE_NAMA_PANJANG);
   const tinggiBaris = await page
     .locator("tbody tr:not(:has(td[colspan]))")
-    .evaluateAll((rows) => rows.map((row) => Math.round(row.getBoundingClientRect().height)));
-  expect(new Set(tinggiBaris).size, `tinggi baris tidak konsisten pada ${width}px`).toBe(1);
+    .evaluateAll((rows) =>
+      rows.map((row) => {
+        const text = row.querySelector("td span")!;
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        const lines = new Set(
+          [...range.getClientRects()]
+            .filter((rect) => rect.width > 0)
+            .map((rect) => Math.round(rect.top)),
+        ).size;
+        return { lines, height: Math.round(row.getBoundingClientRect().height) };
+      }),
+    );
   for (const nama of NAMA_CUSTOMER_DUA_BARIS) {
     const cellText = page
       .locator("tbody tr:not(:has(td[colspan]))")
@@ -98,6 +109,7 @@ async function pastikanPerilakuTabelResponsif(page: import("@playwright/test").P
         clientHeight: el.clientHeight,
         scrollHeight: el.scrollHeight,
         lines: new Set(garis).size,
+        rowHeight: Math.round(el.closest("tr")!.getBoundingClientRect().height),
       };
     });
     expect(tampilan.clientWidth, `${nama} tidak punya ruang teks pada ${width}px`).toBeGreaterThan(0);
@@ -109,12 +121,44 @@ async function pastikanPerilakuTabelResponsif(page: import("@playwright/test").P
     );
     expect(tampilan.lines, `${nama} tidak terbaca dalam maksimal dua baris pada ${width}px`).toBeLessThanOrEqual(2);
     expect(tampilan.lines, `${nama} tidak dirender pada ${width}px`).toBeGreaterThan(0);
+    if (tampilan.lines === 1) {
+      expect(tampilan.rowHeight, `baris satu baris melebihi 44px pada ${width}px`).toBeLessThanOrEqual(44);
+    }
   }
+  const tinggiBarisSatuLine = tinggiBaris.filter((row) => row.lines === 1).map((row) => row.height);
+  const tinggiBarisDuaLine = tinggiBaris.filter((row) => row.lines === 2).map((row) => row.height);
+  expect(tinggiBarisSatuLine.length, `tidak ada baris satu baris yang diukur pada ${width}px`).toBeGreaterThan(0);
+  expect(tinggiBarisDuaLine.length, `tidak ada baris dua baris yang diukur pada ${width}px`).toBeGreaterThan(0);
+  expect(new Set(tinggiBarisSatuLine).size, `baris satu baris tidak konsisten pada ${width}px`).toBeLessThanOrEqual(1);
+  expect(new Set(tinggiBarisDuaLine).size, `baris dua baris tidak konsisten pada ${width}px`).toBeLessThanOrEqual(1);
+  expect(tinggiBarisDuaLine[0], `baris dua baris tidak bertambah tinggi pada ${width}px`).toBeGreaterThan(
+    tinggiBarisSatuLine[0],
+  );
   await expect(
     page.getByTestId("detail-struk-scroll-fade"),
     `fade scroll sisi kanan tidak terlihat pada ${width}px`,
   ).toBeVisible();
   await region.scrollIntoViewIfNeeded();
+  await page.evaluate(() => {
+    const firstRow = document.querySelector("tbody tr:not(:has(td[colspan]))");
+    if (firstRow) window.scrollBy(0, firstRow.getBoundingClientRect().top - 100);
+  });
+  const rowsFit = await page.locator("tbody tr:not(:has(td[colspan]))").evaluateAll((rows) => {
+    const rects = rows.map((row) => row.getBoundingClientRect());
+    const firstVisibleTop = rects.find((rect) => rect.bottom > 0)?.top ?? window.innerHeight;
+    return {
+      viewportHeight: window.innerHeight,
+      firstVisibleTop,
+      /* Previous CSS forced every customer box to 40px plus 20px vertical
+         padding: use its 60px baseline in the same available viewport. */
+      priorFitAt60pxBaseline: Math.floor((window.innerHeight - firstVisibleTop) / 60),
+      afterFit: rects.filter((rect) => rect.top >= 0 && rect.bottom <= window.innerHeight).length,
+    };
+  });
+  expect(rowsFit.afterFit, `compact layout fits no more rows at ${width}px`).toBeGreaterThan(
+    rowsFit.priorFitAt60pxBaseline,
+  );
+  expect(rowsFit.afterFit, `too few complete rows fit in the viewport at ${width}px`).toBeGreaterThanOrEqual(17);
   await page.screenshot({ path: `test-results/customer-column-${width}.png` });
   const sebelum = await customer.boundingBox();
   expect(sebelum, "sel Customer tidak punya kotak sebelum digeser").not.toBeNull();
@@ -439,6 +483,14 @@ test.describe("mobile", () => {
       receipt_no: `SH-20261006-${String(43 + index).padStart(4, "0")}`,
       customer_name,
     }));
+    sales.push(
+      ...Array.from({ length: 16 }, (_, index) => ({
+        ...SALE_FIXTURE,
+        id: index + 10,
+        receipt_no: `SH-20261006-${String(50 + index).padStart(4, "0")}`,
+        customer_name: `Baris ringkas ${index + 1}`,
+      })),
+    );
     await pakaiSupabasePalsu(page, {
       sales,
     });
