@@ -356,3 +356,91 @@ test("pencarian nama menu menemukan struk siapa saja yang memesan menu itu", asy
   await cari.fill("");
   await expect(baris, "menghapus pencarian tidak mengembalikan seluruh daftar").toHaveCount(3);
 });
+
+test("cetak ulang pilihan memakai urutan tanggal struk, bukan urutan klik", async ({ page }) => {
+  const sale = (id: number, receipt_no: string, customer_name: string, completed_at: string) => ({
+    ...SALE_FIXTURE,
+    id,
+    receipt_no,
+    customer_name,
+    completed_at,
+    created_at: completed_at,
+  });
+  const sales = [
+    sale(1, "SH-20261006-0303", "Cetak Terakhir", "2026-10-06T05:00:00.000Z"),
+    sale(2, "SH-20261006-0301", "Cetak Pertama", "2026-10-06T02:00:00.000Z"),
+    sale(3, "SH-20261006-0302", "Tidak Dipilih", "2026-10-06T03:00:00.000Z"),
+  ];
+  await pakaiSupabasePalsu(page, {
+    sales,
+    sale_items: sales.map((item) => ({ ...SALE_BARIS, id: item.id, sale_id: item.id })),
+  });
+  await page.goto("/penjualan");
+  await page.waitForLoadState("networkidle");
+
+  const terakhir = page.getByRole("checkbox", { name: /SH-20261006-0303 untuk Cetak Terakhir/ });
+  const pertama = page.getByRole("checkbox", { name: /SH-20261006-0301 untuk Cetak Pertama/ });
+  await terakhir.locator("..").click();
+  await pertama.locator("..").click();
+  await expect(terakhir).toBeChecked();
+  await expect(pertama).toBeChecked();
+  await expect(page.getByRole("button", { name: "Cetak ulang 2 struk" })).toBeVisible();
+  await page.getByRole("button", { name: "Cetak ulang 2 struk" }).click();
+
+  /* Read the actual batch document produced by cetakStruk(), not merely the
+     checkbox order. The hidden iframe is the content sent to window.print(). */
+  const frame = page.frameLocator("iframe.receipt-print-frame");
+  await expect(frame.locator(".receipt-paper")).toHaveCount(2);
+  await expect(frame.locator(".receipt-customer-name")).toHaveText(["Cetak Pertama", "Cetak Terakhir"]);
+});
+
+test("checkbox tidak membuka drawer; klik baris tetap membukanya", async ({ page }) => {
+  await pakaiSupabasePalsu(page, { sales: [SALE_FIXTURE] });
+  await page.goto("/penjualan");
+  await page.waitForLoadState("networkidle");
+
+  const checkbox = page.getByRole("checkbox", {
+    name: `Pilih struk ${SALE_FIXTURE.receipt_no} untuk ${SALE_FIXTURE.customer_name}`,
+  });
+  await checkbox.locator("..").click();
+  await expect(checkbox).toBeChecked();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Cetak ulang 1 struk" })).toBeVisible();
+
+  await page.locator("tbody tr").filter({ hasText: SALE_FIXTURE.receipt_no }).click({ position: { x: 120, y: 20 } });
+  await expect(page.getByRole("dialog")).toBeVisible();
+});
+
+test("pilih semua hanya memilih baris hasil pencarian", async ({ page }) => {
+  const sales = [
+    { ...SALE_FIXTURE, id: 1, receipt_no: "SH-20261006-0401", customer_name: "Filtered Satu" },
+    { ...SALE_FIXTURE, id: 2, receipt_no: "SH-20261006-0402", customer_name: "Filtered Dua" },
+    { ...SALE_FIXTURE, id: 3, receipt_no: "SH-20261006-0403", customer_name: "Tidak Cocok" },
+  ];
+  await pakaiSupabasePalsu(page, {
+    sales,
+    sale_items: sales.map((item) => ({ ...SALE_BARIS, id: item.id, sale_id: item.id })),
+  });
+  await page.goto("/penjualan");
+  await page.waitForLoadState("networkidle");
+
+  await page.getByRole("textbox", { name: /cari no struk/i }).fill("Filtered");
+  const selectSemua = page.getByRole("checkbox", { name: /Pilih semua 2 struk Aktif yang tampil/ });
+  await selectSemua.locator("..").click();
+  await expect(selectSemua).toBeChecked();
+  await expect(page.getByRole("button", { name: "Cetak ulang 2 struk" })).toBeVisible();
+  await expect(page.getByText("2 struk dipilih dari baris yang tampil.")).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: /SH-20261006-0403 untuk Tidak Cocok/ })).toHaveCount(0);
+});
+
+test("struk Terhapus tidak memiliki checkbox pemilihan", async ({ page }) => {
+  await pakaiSupabasePalsu(page, {
+    sales: [{ ...SALE_FIXTURE, deleted_at: "2026-10-07T00:00:00.000Z" }],
+  });
+  await page.goto("/penjualan");
+  await page.waitForLoadState("networkidle");
+  await page.getByRole("tab", { name: /Terhapus/ }).click();
+
+  await expect(page.getByRole("checkbox", { name: /Pilih struk/ })).toHaveCount(0);
+  await expect(page.getByRole("checkbox", { name: /Pilih semua/ })).toHaveCount(0);
+});

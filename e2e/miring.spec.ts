@@ -95,7 +95,7 @@ async function pastikanPerilakuTabelResponsif(page: import("@playwright/test").P
       .first()
       .locator("td")
       .first()
-      .locator("span");
+      .locator("span.line-clamp-2");
     await expect(cellText, `${nama} tidak tampil di pinned Customer ${width}px`).toHaveText(nama);
     const tampilan = await cellText.evaluate((el) => {
       const range = document.createRange();
@@ -210,6 +210,18 @@ async function pastikanPerilakuTabelResponsif(page: import("@playwright/test").P
     })
     .toBeGreaterThan(0);
   await expect(page.getByRole("dialog"), "swipe membuka drawer secara tidak sengaja").toHaveCount(0);
+
+  /* The drag guard must let a checkbox tap through even after a swipe: it is
+     a real row action, not a tap on the row surface. */
+  const pilihStruk = baris.getByRole("checkbox");
+  const kotakPilih = await pilihStruk.locator("..").boundingBox();
+  expect(kotakPilih, "checkbox tidak punya kotak untuk tap sentuh").not.toBeNull();
+  await page.touchscreen.tap(
+    kotakPilih!.x + kotakPilih!.width / 2,
+    kotakPilih!.y + kotakPilih!.height / 2,
+  );
+  await expect(page.getByRole("dialog"), "tap checkbox membuka drawer di layar sentuh").toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Cetak ulang 1 struk" })).toBeVisible();
 
   const customerBox = await customer.boundingBox();
   expect(customerBox, "sel Customer tidak punya kotak untuk tap").not.toBeNull();
@@ -535,7 +547,7 @@ test.describe("mobile", () => {
         "aria-sort",
         "ascending",
       );
-      const panah = header.locator('span[aria-hidden="true"]');
+      const panah = tombol.locator('span[aria-hidden="true"]');
       await expect(panah).toHaveCSS("opacity", "1");
       const [headerBox, panahBox] = await Promise.all([header.boundingBox(), panah.boundingBox()]);
       expect(headerBox, "header sticky tidak punya kotak").not.toBeNull();

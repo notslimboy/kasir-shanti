@@ -12,6 +12,7 @@ import { IkonAksi, IkonHapusPermanen, IkonRestore } from "@/components/ui/ikon-a
 import { Select, type SelectOption } from "@/components/ui/select";
 import { rupiah } from "@/lib/format";
 import { formatRupiah } from "@/lib/struk";
+import { dataStrukDariSale } from "@/lib/struk-dari-sale";
 import { kurirDariTag } from "@/lib/kurir";
 import { useSetelan } from "@/lib/setelan";
 import type { HasilUbah, UbahStrukInput } from "@/lib/supabase-tulis";
@@ -1158,24 +1159,14 @@ export function StrukDrawer({
                       cetak, jadi tidak mungkin melenceng dari struk asli. */}
                   <Struk
                     ref={strukRef}
-                    data={{
-                      receiptNo: sale.receiptNo,
-                      payment: sale.payment,
+                    data={dataStrukDariSale(sale, {
+                      /* Preview reflects editable form values, as before. */
                       customerName: form.customer,
-                      chatDate: sale.completedAt,
-                      queueNo: sale.queueNo ?? null,
-                      kurir: kurirDariTag(tagForm || sale.tag),
-                      /* Dari form, bukan string kosong — begitu pula `note`
-                         per item di bawah. Keduanya dulu di-hardcode/dibuang,
-                         jadi Cetak Ulang mencetak struk yang isinya berbeda
-                         dari struk yang aslinya sudah keluar dari printer. */
+                      tag: tagForm || sale.tag,
                       sendNote: form.sendNote,
                       subtotal,
                       shipping: ongkir,
-                      /* Total ikut mengikuti form: kalau qty/harga diedit, yang
-                         dicetak harus angkanya yang baru, bukan total lama. */
                       total: totalBaru,
-                      usedDeposit: sale.usedDeposit ?? 0,
                       items: form.lines.map((l) => ({
                         name: l.name,
                         variant: l.variant,
@@ -1184,7 +1175,7 @@ export function StrukDrawer({
                         lineTotal: l.price * (Number(l.qty) || 0),
                         note: l.note,
                       })),
-                    }}
+                    })}
                     setelan={setelan}
                   />
                 </motion.div>

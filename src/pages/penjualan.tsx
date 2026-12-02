@@ -12,6 +12,7 @@ import {
 } from "recharts";
 
 import { Card, CardTitle, IconButton, Pill } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Toast, useToast } from "@/components/ui/toast";
 import { Modal } from "@/components/ui/modal";
 import { SortableTh, TableSearch, urutkan, useUrutan } from "@/components/ui/sortable-table";
@@ -42,6 +43,10 @@ import { ringkasMenu } from "@/lib/cari-menu";
 import { menuTerlarisDari, trenPerHari, trenPerJam } from "@/lib/ringkasan";
 import { grupPerKurir, kurirDariTag, KURIR_GROUPS, rekapOngkirPerKurir } from "@/lib/kurir";
 import { cetakLaporan } from "@/lib/cetak-laporan";
+import { cetakStruk } from "@/lib/cetak-struk";
+import { strukHtml } from "@/lib/struk";
+import { dataStrukDariSale } from "@/lib/struk-dari-sale";
+import { useSetelan } from "@/lib/setelan";
 import { exportPenjualanCsv } from "@/lib/export-penjualan";
 import { usePintasan } from "@/lib/use-pintasan";
 import { labelRentang, type Pembayaran } from "@/lib/laporan";
@@ -201,11 +206,13 @@ export function PenjualanPage() {
      hanya rentang tanggal dan customer di bagian atas. */
   const [cari, setCari] = useState("");
   const { urutan, toggle } = useUrutan();
+  const [strukTerpilih, setStrukTerpilih] = useState<Set<number>>(() => new Set());
   const tabelScrollRef = useRef<HTMLDivElement | null>(null);
   const [adaKolomLanjutan, setAdaKolomLanjutan] = useState(false);
   const posisiAwalPointer = useRef<{ x: number; y: number } | null>(null);
   const abaikanKlikSetelahGeser = useRef(false);
   const data = useData();
+  const [setelanStruk] = useSetelan();
 
   /* Petunjuk tepi hanya muncul kalau masih ada kolom di kanan. */
   useEffect(() => {
@@ -408,6 +415,58 @@ export function PenjualanPage() {
     return urutkan(disaring, urutan, kolomNilai);
   }, [strukPerStatus, cari, urutan, tagUntukNama, ringkasanCariMenu]);
 
+  /* Selection is tied to currently visible live rows. Context changes clear
+     it synchronously; refreshes also prune removed rows before they can print. */
+  const barisPilih = useMemo(
+    () => barisDetail.filter((sale) => sale.status !== "terhapus"),
+    [barisDetail],
+  );
+  const idsTampil = useMemo(() => new Set(barisPilih.map((sale) => sale.id)), [barisPilih]);
+  useEffect(() => {
+    setStrukTerpilih((current) => {
+      const next = new Set([...current].filter((id) => idsTampil.has(id)));
+      return next.size === current.size ? current : next;
+    });
+  }, [idsTampil]);
+  const jumlahTerpilih = barisPilih.filter((sale) => strukTerpilih.has(sale.id)).length;
+  const semuaTerpilih = barisPilih.length > 0 && jumlahTerpilih === barisPilih.length;
+
+  const pilihSemuaTampil = (checked: boolean) => {
+    setStrukTerpilih((current) => {
+      const next = new Set([...current].filter((id) => idsTampil.has(id)));
+      for (const id of idsTampil) {
+        if (checked) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+  };
+
+  const cetakStrukTerpilih = () => {
+    const dipilih = barisPilih
+      .filter((sale) => strukTerpilih.has(sale.id))
+      .sort((a, b) => {
+        const waktu = new Date(a.completedIso).getTime() - new Date(b.completedIso).getTime();
+        return waktu || a.receiptNo.localeCompare(b.receiptNo, "id-ID", { numeric: true });
+      });
+    void cetakStruk(
+      dipilih.map((sale) => {
+        const data = dataStrukDariSale(sale);
+        return { html: strukHtml(data, setelanStruk), setelan: setelanStruk, judul: sale.receiptNo };
+      }),
+      setelanStruk,
+    );
+  };
+
+  const ubahCari = (nilai: string) => {
+    setStrukTerpilih(new Set());
+    setCari(nilai);
+  };
+  const ubahUrutan = (kolom: string) => {
+    setStrukTerpilih(new Set());
+    toggle(kolom);
+  };
+
   /* KOT bukan daftar struk: itu rekap per nama menu untuk rentang yang
      sama dengan laporan. Pakai data yang sudah difilter, supaya angka di
      KOT dan angka di laporan tidak pernah beda. */
@@ -447,6 +506,13 @@ export function PenjualanPage() {
       if (!hasil.ok) {
         setCatatan({ tone: "warn", text: hasil.pesan });
         return;
+      }
+      if (aksi !== "restore") {
+        setStrukTerpilih((current) => {
+          const next = new Set(current);
+          next.delete(s.id);
+          return next;
+        });
       }
       await data.segarkanRentang(tgl(effectiveRange.from), tgl(effectiveRange.to));
       setKonfirmasi(null);
@@ -937,6 +1003,7 @@ export function PenjualanPage() {
           className="self-start"
           value={range}
           onChange={(id) => {
+            setStrukTerpilih(new Set());
             setRange(id);
             if (id !== "Custom") setCustom(null);
           }}
@@ -954,7 +1021,10 @@ export function PenjualanPage() {
           searchable
           searchPlaceholder="Cari nama atau alamat…"
           value={customer}
-          onChange={setCustomer}
+          onChange={(value) => {
+            setStrukTerpilih(new Set());
+            setCustomer(value);
+          }}
           options={[
             { value: "semua", label: "Semua customer" },
             ...daftarCustomer.map((c) => ({
@@ -970,6 +1040,7 @@ export function PenjualanPage() {
           className="w-full sm:w-72"
           value={effectiveRange}
           onChange={(r) => {
+            setStrukTerpilih(new Set());
             setCustom(r);
             if (r) setRange("Custom");
           }}
@@ -1150,7 +1221,10 @@ export function PenjualanPage() {
           <Tabs
             className="self-start"
             value={status}
-            onChange={setStatus}
+            onChange={(value) => {
+              setStrukTerpilih(new Set());
+              setStatus(value);
+            }}
             items={[
               { id: "aktif", label: "Aktif", count: jumlahAktif },
               { id: "hapus", label: "Terhapus", count: jumlahTerhapus },
@@ -1164,7 +1238,7 @@ export function PenjualanPage() {
         <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
           <TableSearch
             value={cari}
-            onChange={setCari}
+            onChange={ubahCari}
             placeholder="Cari no struk, customer, atau nama menu..."
             className="w-full sm:w-auto sm:flex-1 sm:min-w-[220px]"
           />
@@ -1173,7 +1247,7 @@ export function PenjualanPage() {
               membuat tabel kosong tanpa penjelasan. */}
           {cari.trim() ? (
             <button
-              onClick={() => setCari("")}
+              onClick={() => ubahCari("")}
               className="h-9 shrink-0 rounded-full border border-border px-3 text-xs font-semibold text-muted-foreground transition-colors hover:text-foreground"
             >
               {barisDetail.length} dari {struk.length} · Batal
@@ -1201,6 +1275,28 @@ export function PenjualanPage() {
             </p>
           ) : null}
         </div>
+
+        {jumlahTerpilih > 0 ? (
+          <div className="mb-3 flex flex-wrap items-center gap-2" role="group" aria-label="Aksi struk terpilih">
+            <button
+              type="button"
+              onClick={cetakStrukTerpilih}
+              className="h-9 shrink-0 rounded-full bg-primary px-4 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+            >
+              Cetak ulang {jumlahTerpilih} struk
+            </button>
+            <button
+              type="button"
+              onClick={() => setStrukTerpilih(new Set())}
+              className="h-9 shrink-0 rounded-full border border-border px-3 text-xs font-semibold text-muted-foreground transition-colors hover:text-foreground"
+            >
+              Hapus pilihan
+            </button>
+            <span className="text-xs text-muted-foreground" role="status" aria-live="polite">
+              {jumlahTerpilih} struk dipilih dari baris yang tampil.
+            </span>
+          </div>
+        ) : null}
 
         {/* Customer jadi kolom pertama agar tetap terbaca sejak posisi awal.
             Tabel tunggal dipakai di semua layar; sisanya digeser horizontal. */}
@@ -1230,6 +1326,10 @@ export function PenjualanPage() {
             }}
             onClickCapture={(e) => {
               /* `detail === 0` adalah aktivasi keyboard; jangan menahannya. */
+              if ((e.target as HTMLElement).closest("[data-checkbox-control]")) {
+                abaikanKlikSetelahGeser.current = false;
+                return;
+              }
               if (abaikanKlikSetelahGeser.current && e.detail !== 0) {
                 e.preventDefault();
                 e.stopPropagation();
@@ -1249,27 +1349,52 @@ export function PenjualanPage() {
               </colgroup>
             <thead>
               <tr className="border-b border-border text-left text-[11px] uppercase tracking-wider text-muted-foreground">
-                <SortableTh
-                  kolom="customer"
-                  urutan={urutan}
-                  onToggle={toggle}
-                  className="sticky left-0 z-20 w-[190px] min-w-[190px] max-w-[190px] border-r border-border bg-card"
+                <th
+                  scope="col"
+                  aria-sort={urutan?.kolom === "customer" ? (urutan.arah === "asc" ? "ascending" : "descending") : "none"}
+                  className="sticky left-0 z-20 w-[190px] min-w-[190px] max-w-[190px] border-r border-border bg-card pb-2 text-left font-semibold"
                 >
-                  Customer
-                </SortableTh>
-                <SortableTh kolom="no" urutan={urutan} onToggle={toggle}>
+                  <div className="flex items-center gap-1">
+                    {status !== "hapus" ? (
+                      <div data-checkbox-control onClick={(event) => event.stopPropagation()}>
+                        <Checkbox
+                          checked={semuaTerpilih}
+                          indeterminate={jumlahTerpilih > 0 && !semuaTerpilih}
+                          disabled={barisPilih.length === 0}
+                          label={`Pilih semua ${barisPilih.length} struk Aktif yang tampil; ${jumlahTerpilih} dipilih`}
+                          onChange={pilihSemuaTampil}
+                          ukuran="sm"
+                        />
+                      </div>
+                    ) : null}
+                    <button
+                      type="button"
+                      onClick={() => ubahUrutan("customer")}
+                      className={`group -mb-1 inline-flex items-center gap-1 rounded-md px-1 py-0.5 transition-colors hover:text-foreground ${urutan?.kolom === "customer" ? "text-foreground" : "text-muted-foreground"}`}
+                    >
+                      <span>Customer</span>
+                      <span
+                        aria-hidden="true"
+                        className={`text-[10px] leading-none transition-opacity ${urutan?.kolom === "customer" ? "opacity-100" : "opacity-0 group-hover:opacity-40"}`}
+                      >
+                        {urutan?.kolom === "customer" ? (urutan.arah === "asc" ? "▲" : "▼") : "▼"}
+                      </span>
+                    </button>
+                  </div>
+                </th>
+                <SortableTh kolom="no" urutan={urutan} onToggle={ubahUrutan}>
                   No Struk
                 </SortableTh>
-                <SortableTh kolom="tag" urutan={urutan} onToggle={toggle}>
+                <SortableTh kolom="tag" urutan={urutan} onToggle={ubahUrutan}>
                   Tag
                 </SortableTh>
-                <SortableTh kolom="waktu" urutan={urutan} onToggle={toggle}>
+                <SortableTh kolom="waktu" urutan={urutan} onToggle={ubahUrutan}>
                   Waktu
                 </SortableTh>
-                <SortableTh kolom="total" urutan={urutan} onToggle={toggle} align="right" className="pr-5">
+                <SortableTh kolom="total" urutan={urutan} onToggle={ubahUrutan} align="right" className="pr-5">
                   Total
                 </SortableTh>
-                <SortableTh kolom="status" urutan={urutan} onToggle={toggle} className="pl-5">
+                <SortableTh kolom="status" urutan={urutan} onToggle={ubahUrutan} className="pl-5">
                   Status
                 </SortableTh>
                 <th scope="col" className="pb-2 text-right font-semibold">
@@ -1285,17 +1410,54 @@ export function PenjualanPage() {
                   tabIndex={0}
                   role="button"
                   onKeyDown={(e) => {
+                    if ((e.target as HTMLElement).closest("[data-checkbox-control]")) return;
                     if (e.key === "Enter" || e.key === " ") {
                       e.preventDefault();
                       setStrukAktif(s);
                     }
                   }}
-                  className="group cursor-pointer border-b border-border transition-colors last:border-0 hover:bg-muted/50"
+                  /* Baris terpilih diberi latar yang sama dengan tabel Piutang
+                     (`bg-muted/70`), supaya seleksi tidak cuma bergantung pada
+                     centang kecil di kolom kiri. */
+                  className={`group cursor-pointer border-b border-border transition-colors last:border-0 ${
+                    strukTerpilih.has(s.id) ? "bg-muted/70" : "hover:bg-muted/50"
+                  }`}
                 >
                   {/* Vertical padding sets single-line rows to 44px; wrapped
-                      names grow only for their second line. */}
-                  <td className="sticky left-0 z-10 w-[190px] min-w-[190px] max-w-[190px] border-r border-border bg-card px-3 py-[11px] transition-colors group-hover:bg-muted/50">
-                    <NamaCustomerPinned teks={s.customer} />
+                      names grow only for their second line.
+
+                      Sel ini sticky dan punya latar sendiri, jadi latar baris
+                      TIDAK tembus ke sini — tanpa cabang terpilih di bawah,
+                      kolom Customer tetap putih sementara kolom lain hijau. */}
+                  <td
+                    className={`sticky left-0 z-10 w-[190px] min-w-[190px] max-w-[190px] border-r border-border px-2 py-[11px] transition-colors ${
+                      strukTerpilih.has(s.id) ? "bg-muted/70" : "bg-card group-hover:bg-muted/50"
+                    }`}
+                  >
+                    <div className="flex min-w-0 items-center gap-1 leading-5">
+                      <NamaCustomerPinned teks={s.customer} />
+                      {status !== "hapus" ? (
+                        <div
+                          data-checkbox-control
+                          onClick={(event) => event.stopPropagation()}
+                          className="order-first shrink-0"
+                        >
+                          <Checkbox
+                            checked={strukTerpilih.has(s.id)}
+                            label={`Pilih struk ${s.receiptNo} untuk ${s.customer}`}
+                            onChange={(checked) => {
+                              setStrukTerpilih((current) => {
+                                const next = new Set(current);
+                                if (checked) next.add(s.id);
+                                else next.delete(s.id);
+                                return next;
+                              });
+                            }}
+                            ukuran="sm"
+                          />
+                        </div>
+                      ) : null}
+                    </div>
                   </td>
                   <td className="py-1 text-xs font-normal text-muted-foreground figure">{s.receiptNo}</td>
                   <td className="py-1">
