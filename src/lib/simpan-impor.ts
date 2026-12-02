@@ -2,6 +2,7 @@ import { headerRest, SUPABASE_URL } from "@/supabase/client";
 import type { PesananImpor } from "./impor-pesanan";
 import type { SaleItemRow, SaleRow } from "@/supabase/types";
 import { kunciNama, catatMutasiDeposit } from "./customer-deposit";
+import { kurangiStok } from "./simpan-penjualan";
 
 /* ==========================================================================
    Menyimpan hasil import ke Supabase.
@@ -317,6 +318,31 @@ export async function simpanPesananImpor(
       selesai++;
       options.onProgress?.(selesai, total);
       continue;
+    }
+
+    /* Kurangi stok — jalur Kasir sudah melakukannya sejak awal, import
+       dulu tidak, jadi pesanan hasil import tidak pernah mengurangi stok
+       sama sekali. Satu fungsi (`kurangiStok`) untuk dua jalur, bukan
+       salinan logika di sini.
+
+       `stok === null` berarti barang tak terbatas (lihat ItemImpor), jadi
+       baris itu tidak boleh menyentuh `products.stock`.
+
+       Gagal mengurangi stok TIDAK membatalkan import: struknya sudah
+       tersimpan dan sudah masuk antrean cetak. Persis alasan yang sama
+       dengan jalur Kasir — struk yang sudah tercetak tidak bisa ditarik,
+       jadi lebih baik stoknya perlu dibetulkan besok daripada pesanannya
+       hilang dari pembukuan. Cukup diberi tahu lewat `pesan`. */
+    try {
+      await kurangiStok(
+        p.items.map((it) => ({
+          productClientId: it.productClientId,
+          qty: it.qty,
+          tanpaBatas: it.stok === null,
+        })),
+      );
+    } catch {
+      pesan.push(`Peringatan: stok untuk ${receiptNo} tidak bisa dikurangi.`);
     }
 
     /* Catat deposit terpakai */

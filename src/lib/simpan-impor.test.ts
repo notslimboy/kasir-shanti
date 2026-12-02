@@ -226,6 +226,72 @@ describe("pelaporan proses", () => {
   });
 });
 
+describe("stok berkurang saat import", () => {
+  /* Kasir mengurangi stok, import dulu tidak — pesanan hasil import tidak
+     pernah menyentuh `products.stock`. Test di sini memeriksa PATCH yang
+     benar-benar dikirim, bukan nilai balik fungsi, karena angka stok hanya
+     hidup di body request.
+
+     Stub-nya lokal dan mengikuti pola test "item gagal" di atas: hanya GET
+     /rest/v1/products yang menjawab dengan baris, sisanya kosong. */
+  const pasangStok = (stokAwal: number, patchMelempar = false) => {
+    const patch: { url: string; body: Record<string, unknown> }[] = [];
+    vi.stubGlobal("fetch", async (input: string | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      if (method === "PATCH" && url.includes("/rest/v1/products")) {
+        if (patchMelempar) throw new Error("jaringan mati");
+        patch.push({ url, body: JSON.parse(String(init?.body)) as Record<string, unknown> });
+        return Response.json([{ client_id: "p1" }]);
+      }
+      if (method === "PATCH") return Response.json({});
+      if (method === "POST") return Response.json([{ id: 1 }]);
+      if (url.includes("/rest/v1/products")) return Response.json([{ client_id: "p1", stock: stokAwal }]);
+      if (url.includes("select=receipt_no")) return Response.json([{ receipt_no: "SH-20261002-0007" }]);
+      if (url.includes("select=queue_no")) return Response.json([{ queue_no: 0 }]);
+      return Response.json([]);
+    });
+    return patch;
+  };
+
+  it("barang terbatas: PATCH stock turun sebesar qty", async () => {
+    const patch = pasangStok(10);
+    const r = await simpanPesananImpor([
+      pesanan({ items: [{ ...item("Nasi Goreng", 100_000, 3), stok: 10 }] }),
+    ]);
+
+    expect(r.tersimpan).toBe(1);
+    expect(patch).toHaveLength(1);
+    /* Hanya baris terbatas yang disentuh — `stock_unlimited = eq.0`. */
+    expect(new URL(patch[0].url).searchParams.get("client_id")).toBe("eq.p1");
+    expect(new URL(patch[0].url).searchParams.get("stock_unlimited")).toBe("eq.0");
+    expect(patch[0].body.stock).toBe(7); // 10 − 3
+  });
+
+  it("barang tak terbatas (stok null) tidak menyentuh stock", async () => {
+    /* `stok: null` = tanpa batas. Kalau baris ini ikut di-PATCH, stok
+       katalog barang unlimited lama-lama jadi 0 dan barangnya terlihat habis. */
+    const patch = pasangStok(10);
+    await simpanPesananImpor([pesanan({ items: [item("Nasi Goreng", 100_000)] })]);
+
+    expect(patch).toHaveLength(0);
+  });
+
+  it("gagal mengurangi stok tidak menggagalkan import", async () => {
+    /* Struk sudah tersimpan dan akan dicetak. Membatalkan import karena
+       stok gagal berarti pesanan hilang dari pembukuan padahal kertasnya
+       sudah keluar — alasan yang sama dengan jalur Kasir. */
+    pasangStok(10, true);
+    const r = await simpanPesananImpor([
+      pesanan({ items: [{ ...item("Nasi Goreng", 100_000, 2), stok: 5 }] }),
+    ]);
+
+    expect(r.tersimpan).toBe(1);
+    expect(r.gagal).toBe(0);
+    expect(r.struk).toHaveLength(1);
+  });
+});
+
 describe("deposit otomatis", () => {
   it("tanpa customerInfo — paid_amount tetap 0, depositUsed 0", async () => {
     Pasang();

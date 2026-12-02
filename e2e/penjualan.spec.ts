@@ -217,20 +217,36 @@ test("memilih rentang custom menarik datanya sebelum tombol Terapkan", async ({ 
   const sebelum = tarikanSales;
 
   /* Dua tanggal yang tidak mungkin sama dengan preset mana pun, dan yang
-     rentangnya 2 hari sehingga bisa diperiksa dari chip di layar.
+     rentangnya 2 hari sehingga bisa diperiksa dari chip di layar: H-3 dan H-2.
 
-     Sengaja hari ke-1 dan ke-2 bulan berjalan, bukan H-3/H-2: kalender terbuka
-     di bulan berjalan, jadi tanggal dari bulan sebelumnya tidak dirender sama
-     sekali. Dengan H-3/H-2 tes ini merah di setiap awal bulan (tanggal 1-3),
-     dan itu kegagalan kalender, bukan kegagalan aplikasi. */
-  const tanggalBulanIni = (hari: number) => {
+     Kalender terbuka di bulan berjalan, jadi di awal bulan H-3 jatuh di bulan
+     sebelumnya dan tidak dirender. Mundurkan kalendernya dulu — jangan diganti
+     jadi tanggal lain, karena tanggal yang berdekatan dengan hari ini bisa
+     sudah masuk rentang yang dipanaskan di latar belakang, dan tes ini justru
+     menguji bahwa rentang BARU ditarik saat tanggal kedua dipilih. */
+  const hariLalu = (n: number) => {
     const d = new Date();
-    return new Date(d.getFullYear(), d.getMonth(), hari).toDateString();
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate() - n);
+  };
+
+  const pilihHari = async (d: Date) => {
+    const sel = `[data-day="${d.toDateString()}"]`;
+    for (let i = 0; i < 3; i++) {
+      if (await page.locator(sel).count()) break;
+      const contoh = await page.locator("[data-day]").first().getAttribute("data-day");
+      const bulanTampil = new Date(contoh ?? "").getMonth();
+      const mundur =
+        d.getMonth() < bulanTampil || (bulanTampil === 0 && d.getMonth() === 11);
+      await page
+        .getByRole("button", { name: mundur ? "Bulan sebelumnya" : "Bulan berikutnya" })
+        .click();
+    }
+    await page.locator(sel).click();
   };
 
   await page.getByRole("button", { name: "Pilih rentang tanggal" }).click();
-  await page.locator(`[data-day="${tanggalBulanIni(1)}"]`).click();
-  await page.locator(`[data-day="${tanggalBulanIni(2)}"]`).click();
+  await pilihHari(hariLalu(3));
+  await pilihHari(hariLalu(2));
 
   /* Jeda antara klik tanggal kedua dan "Terapkan" dipakai untuk menarik
      datanya. Diperiksa SEBELUM menekan Terapkan: kalau penarikannya baru

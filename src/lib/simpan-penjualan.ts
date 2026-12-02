@@ -146,10 +146,20 @@ export function itemRow(saleId: number, it: BarisJual): Omit<SaleItemRow, "id"> 
   };
 }
 
+/** Syarat minimum untuk mengurangi stok. `BarisJual` memenuhinya, begitu
+    juga item hasil import CSV (lihat simpan-impor.ts) — satu fungsi stok
+    untuk dua jalur tulis, supaya aturannya tidak bercabang dua. */
+export type StokKurang = {
+  productClientId: string;
+  qty: number;
+  /** true kalau barang tak terbatas — stoknya tidak boleh berkurang. */
+  tanpaBatas?: boolean;
+};
+
 /** Kurangi stok barang yang terbatas. Errornya sengaja ditelan: transaksi
     sudah tersimpan, jadi gagal mengurangi stok bukan alasan membatalkan
     pembayaran — dan struk yang sudah tercetak tidak bisa ditarik. */
-async function kurangiStok(items: BarisJual[]): Promise<void> {
+export async function kurangiStok(items: StokKurang[]): Promise<void> {
   const jumlah: Record<string, number> = {};
   for (const it of items) {
     if (it.tanpaBatas || !it.productClientId) continue;
