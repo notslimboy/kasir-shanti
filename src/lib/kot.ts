@@ -15,24 +15,37 @@ import { normalizeKey } from "./utils";
    daftar orderan. Kalau dibuat per order, dapur akan dapat 30 baris "Nasi
    Goreng 2x" alih-alih satu baris "Nasi Goreng 40x".
 
-   Bentuk cetaknya (72mm, dua sisi):
+   Bentuk cetaknya (58mm, dua sisi):
      KOT                 <bold, center>
      30 September 2026   <center>   atau "1 Sep - 30 Sep" kalau rentang
      ----------------
      Ayam Goreng BaPut        12x   <- diurut qty terbesar
      Nasi Goreng             40x
      ----------------
-     CATATAN ITEM                 <- hanya kalau ada
-     2x Nasi Goreng: sambal pisah
+      CATATAN ITEM                 <- hanya kalau ada
+      2x Nasi Goreng: sambal pisah
+      PEMILIK: Anis BTH
      ----------------
      TOTAL ITEM             128
+
+   Nama customer ikut di CATATAN ITEM. Tanpa itu dapur memegang kertas
+   berisi "2x Es Campur: tanpa susu" dan tidak tahu punya siapa, jadi
+   catatannya gampang tertukar atau terlewat. Karena itu catatan dipecah
+   per customer, bukan digabung jadi satu angka.
    ========================================================================== */
 
 export type KotLine = { name: string; variant: string; qty: number; price: number; note?: string };
 
 export type KotItemTotal = { name: string; quantity: number; total: number };
 
-export type KotNote = { name: string; note: string; quantity: number };
+export type KotNote = {
+  name: string;
+  note: string;
+  /** Pemilik catatan. Boleh "" kalau pemanggil memang tidak punya customer;
+   *  komponen cetak lalu tidak menulis baris pemilik kosong. */
+  customer: string;
+  quantity: number;
+};
 
 export type KotTicket = {
   dateLabel: string;
@@ -46,6 +59,10 @@ export type KotTicket = {
    dihitung, dan memfilter di sini lebih murah daripada memfilter nanti. */
 export type SaleForKot = {
   lines?: KotLine[];
+  /** Nama customer pemilik struk. Opsional supaya pemanggil yang memang
+   *  tidak punya customer tetap bisa memakai fungsi ini; catatannya lalu
+   *  tercetak tanpa nama, bukan dengan nama karangan. */
+  customer?: string;
   /** Struk yang sudah di-void. Opsional supaya pemanggil yang memang tidak
    *  punya kolom status (mis. rekap dari sumber lain) tetap bisa memakai
    *  fungsi ini tanpa harus mengarang nilai. */
@@ -97,7 +114,8 @@ export function labelRentangKot(from: Date, to: Date): string {
  *   1. agregasi per nama item (varian sudah ikut jadi bagian nama)
  *   2. hanya quantity > 0 yang ikut
  *   3. urut qty terbesar; seri dipecah total, lalu nama secara locale id-ID
- *   4. catatan digabung per (nama, catatan), diurut nama lalu catatan
+ *   4. catatan digabung per (nama, catatan, customer), diurut nama, catatan,
+ *      lalu customer — semuanya locale id-ID
  */
 export function buildKitchenOrderTicket(
   sales: SaleForKot[],
@@ -136,8 +154,13 @@ export function buildKitchenOrderTicket(
 
       const note = String(line.note ?? "").trim();
       if (note) {
-        const key = `${normalizeKey(name)}\u0000${normalizeKey(note)}`;
-        const n = noteMap.get(key) ?? { name, note, quantity: 0 };
+        const customer = String(sale.customer ?? "").trim();
+        /* Customer ikut jadi bagian kunci. Dua orang yang sama-sama menulis
+           "tanpa susu" untuk menu yang sama adalah dua porsi berbeda di dua
+           alamat berbeda — kalau digabung, dapur memasak satu porsi untuk
+           orang yang salah. */
+        const key = `${normalizeKey(name)}\u0000${normalizeKey(note)}\u0000${normalizeKey(customer)}`;
+        const n = noteMap.get(key) ?? { name, note, customer, quantity: 0 };
         n.quantity += quantity;
         noteMap.set(key, n);
       }
@@ -156,7 +179,10 @@ export function buildKitchenOrderTicket(
       ),
     itemCount,
     notedItems: [...noteMap.values()].sort(
-      (a, b) => a.name.localeCompare(b.name, "id-ID") || a.note.localeCompare(b.note, "id-ID"),
+      (a, b) =>
+        a.name.localeCompare(b.name, "id-ID") ||
+        a.note.localeCompare(b.note, "id-ID") ||
+        a.customer.localeCompare(b.customer, "id-ID"),
     ),
   };
 }

@@ -14,10 +14,12 @@ import {
 /* ==========================================================================
    KOT Dapur — rekap total per nama menu untuk satu rentang tanggal.
 
-   Bukan daftar orderan. Dapur tidak menerima nama customer, tidak menerima
-   nomor struk, dan tidak menerima harga. Yang masuk ke KOT hanya
-   "Nasi Goreng 40x" — satu baris per menu, digabung dari semua struk pada
-   rentang yang sedang dipilih di laporan.
+   Bukan daftar orderan. Dapur tidak menerima nomor struk dan tidak menerima
+   harga. Nama customer hanya muncul di bagian CATATAN ITEM — di sana justru
+   wajib, karena "2x Es Campur: tanpa susu" tanpa nama pemiliknya mudah
+   tertukar antar pesanan. Yang masuk ke KOT hanya "Nasi Goreng 40x" — satu
+   baris per menu, digabung dari semua struk pada rentang yang sedang dipilih
+   di laporan.
 
    Prinsipnya dipindah apa adanya dari app lama (script.js), termasuk
    pengurutan qty terbesar dulu dan bagian CATATAN ITEM terpisah.
@@ -208,11 +210,26 @@ export function KotCard({
               <>
                 <div className="my-2 border-t border-dashed border-black/50 lg:my-1" />
                 <div className="font-bold">CATATAN ITEM</div>
-                {ticket.notedItems.map((n) => (
-                  <div key={`${n.name}-${n.note}`} className="font-bold">
-                    {formatQtyDapur(n.quantity)}x {n.name}: {n.note}
-                  </div>
-                ))}
+                {ticket.notedItems.map((n) => {
+                  /* Pemilik selalu mendapat baris berlabel sendiri. Kalau
+                     nama panjang membungkus, label tetap menandainya sebagai
+                     pemilik, bukan lanjutan catatan. */
+                  const customer = n.customer.trim();
+                  return (
+                    <div
+                      key={`${n.name}-${n.note}-${n.customer}`}
+                      className="mb-1 min-w-0 break-words font-bold"
+                    >
+                      <div data-testid="kot-note-line">{formatQtyDapur(n.quantity)}x {n.name}: {n.note}</div>
+                      {customer && (
+                        <>
+                          <div>PEMILIK:</div>
+                          <div className="min-w-0 break-words pl-2">{customer}</div>
+                        </>
+                      )}
+                    </div>
+                  );
+                })}
               </>
             )}
 
@@ -251,7 +268,15 @@ export function KotCard({
   );
 }
 
-/** Bangun ulang ticket setiap kali struk / rentang berubah. */
-export function useKot(sales: { lines: Parameters<typeof buildKitchenOrderTicket>[0][number]["lines"] }[], from: Date, to: Date) {
+/** Bangun ulang ticket setiap kali struk / rentang berubah.
+ *
+ *  Parameternya sengaja `SaleForKot[]` (lewat Parameters<…>), bukan cuma
+ *  `{ lines }[]`: `customer` harus ikut sampai ke `buildKitchenOrderTicket`,
+ *  kalau tidak catatan di KOT tercetak tanpa nama pemiliknya. */
+export function useKot(
+  sales: Parameters<typeof buildKitchenOrderTicket>[0],
+  from: Date,
+  to: Date,
+) {
   return useMemo(() => buildKitchenOrderTicket(sales, from, to), [sales, from, to]);
 }

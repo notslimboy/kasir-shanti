@@ -171,16 +171,121 @@ describe("buildKitchenOrderTicket: struk yang dihapus", () => {
 });
 
 describe("buildKitchenOrderTicket: catatan item", () => {
-  it("catatan digabung per nama + catatan", () => {
+  it("catatan digabung per nama + catatan + customer", () => {
     const k = buildKitchenOrderTicket(
       [
-        { lines: [{ name: "Nasi Goreng", variant: "Normal", qty: 2, price: 20_000, note: "Sambal pisah" }] },
-        { lines: [{ name: "Nasi Goreng", variant: "Normal", qty: 3, price: 20_000, note: "Sambal pisah" }] },
+        {
+          customer: "Anis BTH",
+          lines: [{ name: "Nasi Goreng", variant: "Normal", qty: 2, price: 20_000, note: "Sambal pisah" }],
+        },
+        {
+          customer: "Anis BTH",
+          lines: [{ name: "Nasi Goreng", variant: "Normal", qty: 3, price: 20_000, note: "Sambal pisah" }],
+        },
       ],
       HARI, HARI,
     );
     expect(k.notedItems).toHaveLength(1);
-    expect(k.notedItems[0]).toEqual({ name: "Nasi Goreng", note: "Sambal pisah", quantity: 5 });
+    expect(k.notedItems[0]).toEqual({
+      name: "Nasi Goreng",
+      note: "Sambal pisah",
+      customer: "Anis BTH",
+      quantity: 5,
+    });
+  });
+
+  /* Kenapa dipecah per customer: dapur memegang kertas, bukan layar. Satu
+     baris "2x Es Campur: tanpa susu" tanpa nama pemiliknya bisa dikirim ke
+     alamat mana saja. Yang diuji di sini bukan tampilan, tapi fakta bahwa
+     dua orang dengan catatan identik TIDAK pernah jadi satu entri pemilik. */
+  it("dua customer dengan item + catatan sama jadi DUA entri pemilik", () => {
+    const k = buildKitchenOrderTicket(
+      [
+        {
+          customer: "Bumi Galaxy Permai M3 / 17",
+          lines: [{ name: "Es Campur", variant: "Normal", qty: 1, price: 15_000, note: "tanpa susu; tanpa apokat" }],
+        },
+        {
+          customer: "Sutorejo Tengah VI Gg 11 - Anak Bu Edi",
+          lines: [{ name: "Es Campur", variant: "Normal", qty: 1, price: 15_000, note: "tanpa susu; tanpa apokat" }],
+        },
+      ],
+      HARI, HARI,
+    );
+    expect(k.notedItems).toHaveLength(2);
+    expect(k.notedItems).toEqual([
+      {
+        name: "Es Campur",
+        note: "tanpa susu; tanpa apokat",
+        customer: "Bumi Galaxy Permai M3 / 17",
+        quantity: 1,
+      },
+      {
+        name: "Es Campur",
+        note: "tanpa susu; tanpa apokat",
+        customer: "Sutorejo Tengah VI Gg 11 - Anak Bu Edi",
+        quantity: 1,
+      },
+    ]);
+    // Customer berbeda tidak boleh menambah jumlah porsi yang dimasak
+    // sebagai satu baris: dua baris 1x tetap 2 porsi.
+    expect(k.itemTotals[0].quantity).toBe(2);
+  });
+
+  it("customer sama, item + catatan sama, dua struk: tetap SATU baris", () => {
+    const k = buildKitchenOrderTicket(
+      [
+        {
+          customer: "Anis BTH",
+          lines: [{ name: "Es Campur", variant: "Normal", qty: 1, price: 15_000, note: "tanpa susu" }],
+        },
+        {
+          customer: "Anis BTH",
+          lines: [{ name: "Es Campur", variant: "Normal", qty: 2, price: 15_000, note: "tanpa susu" }],
+        },
+      ],
+      HARI, HARI,
+    );
+    expect(k.notedItems).toHaveLength(1);
+    expect(k.notedItems[0].quantity).toBe(3);
+    expect(k.notedItems[0].customer).toBe("Anis BTH");
+  });
+
+  it("customer kosong / tidak ada tetap satu baris, customer-nya string kosong", () => {
+    const k = buildKitchenOrderTicket(
+      [
+        { lines: [{ name: "Es Campur", variant: "Normal", qty: 1, price: 15_000, note: "tanpa susu" }] },
+        { customer: "   ", lines: [{ name: "Es Campur", variant: "Normal", qty: 2, price: 15_000, note: "tanpa susu" }] },
+      ],
+      HARI, HARI,
+    );
+    expect(k.notedItems).toHaveLength(1);
+    // Bukan "undefined" dan bukan spasi: komponen memakai "" untuk memutuskan
+    // tidak mencetak label pemilik tanpa nama.
+    expect(k.notedItems[0].customer).toBe("");
+    expect(k.notedItems[0].quantity).toBe(3);
+  });
+
+  it("urutan catatan: nama, lalu catatan, lalu customer", () => {
+    const baris = (customer: string, name: string, note: string, qty: number) => ({
+      customer,
+      lines: [{ name, variant: "Normal", qty, price: 10_000, note }],
+    });
+    const k = buildKitchenOrderTicket(
+      [
+        baris("Zaki", "Soto", "tanpa lombok", 1),
+        baris("Anis BTH", "Soto", "tanpa lombok", 1),
+        baris("Anis BTH", "Es Campur", "tanpa susu", 1),
+        baris("Anis BTH", "Es Campur", "tanpa apokat", 1),
+      ],
+      HARI, HARI,
+    );
+    expect(k.notedItems.map((n) => `${n.name}|${n.note}|${n.customer}`)).toEqual([
+      "Es Campur|tanpa apokat|Anis BTH",
+      "Es Campur|tanpa susu|Anis BTH",
+      "Soto|tanpa lombok|Anis BTH",
+      "Soto|tanpa lombok|Zaki",
+    ]);
   });
 
   it("catatan berbeda tetap terpisah", () => {
