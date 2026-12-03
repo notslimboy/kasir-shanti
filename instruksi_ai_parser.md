@@ -319,6 +319,19 @@ Rules:
     reason it is held.
 - Menu items that exist today but are sold out stay in the zero list and are not
   given a porsi.
+- **Half portions must be visible in the recap, not absorbed into `Porsi`.**
+  The CSV writes a half portion as `quantity 1` plus `note "setengah porsi"`,
+  because the 9-column format has no variant column. That means `Porsi` counts
+  it as a full portion, and a kitchen reading only that column cooks too much.
+
+  So for every item that has at least one `setengah porsi` row:
+  - the `Porsi` cell states both numbers, e.g. `5 (1 setengah porsi)`;
+  - below the table, list each half portion on its own line with customer, item,
+    and the note as written — `Setengah porsi: Cah Kangkung — Zuhrina Dpsp`;
+  - never round a half up to a whole in `TOTAL`, and never drop the note.
+
+  If the menu has no `Separuh` variant for that item, say so in the same block:
+  the app will hold the draft instead of guessing a price.
 - When the CSV changes (append or correction), recompute the whole recap and
   state the row count before and after. Never adjust a previous recap by hand.
 - The recap never replaces the CSV and never modifies a row.

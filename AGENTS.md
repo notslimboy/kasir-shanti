@@ -253,6 +253,15 @@ python3 scripts/prepare_order_parse_context.py \
      in that customer's rows. Sender-level coverage cannot see this: a customer
      can be present with the wrong items.
 
+- **Half portions must show in the KOT recap.** A half portion is written as
+  `quantity 1` + `note "setengah porsi"`, so `Porsi` counts it as a full portion
+  and a kitchen reading only that column cooks too much. For any item with a
+  `setengah porsi` row, the `Porsi` cell must state both numbers
+  (`5 (1 setengah porsi)`) and the recap must list each half portion by customer
+  below the table. Never round a half up in `TOTAL`, never drop the note. If the
+  menu has no `Separuh` variant, say so — the app holds the draft rather than
+  guessing a price.
+
 ### Limited Stock (optional, after Phase 2)
 
 ```bash
