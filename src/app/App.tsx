@@ -21,6 +21,7 @@ import { InvoiceNotaPage } from "@/pages/invoice-nota";
 import { CustomerPage } from "@/pages/customer";
 import { PengaturanPage } from "@/pages/pengaturan";
 import { MenuPage } from "@/pages/menu";
+import { MockupPesanPage } from "@/pages/mockup-pesan";
 
 /* ==========================================================================
    App shell — sidebar + routing.
@@ -69,6 +70,11 @@ export default function App() {
  *  is what makes the two line up. */
 function GerbangMasuk() {
   const { status } = useAuth();
+  const loc = useLocation();
+
+  // Public mockup stays outside the signed-in data branch. It has no data
+  // provider and makes no requests.
+  if (loc.pathname === "/mockup/pesan") return <MockupPesanPage />;
 
   if (status === "memuat") return <LayarMemuatMasuk />;
   if (status === "belum") return <MasukPage />;
