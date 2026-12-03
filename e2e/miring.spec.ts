@@ -125,6 +125,30 @@ async function pastikanPerilakuTabelResponsif(page: import("@playwright/test").P
     Math.abs(headerAlignment - alignmentCheckbox.find((row) => row.lines === 1)!.offset),
     `checkbox header tidak sejajar dengan baris teks pertama pada ${width}px`,
   ).toBeLessThanOrEqual(1);
+  const posisiHorizontal = await page.getByRole("columnheader", { name: "Customer" }).evaluate((header) => {
+    const headerCheckbox = header.querySelector('label > span[aria-hidden="true"]')!;
+    const headerLabel = header.querySelector("button span")!;
+    const bodyRows = [...document.querySelectorAll("tbody tr:not(:has(td[colspan]))")].slice(0, 2);
+    return {
+      headerCheckboxX: headerCheckbox.getBoundingClientRect().x,
+      rowCheckboxX: bodyRows.map((row) => row.querySelector('td label > span[aria-hidden="true"]')!.getBoundingClientRect().x),
+      headerLabelX: headerLabel.getBoundingClientRect().x,
+      bodyLabelX: bodyRows.map((row) => row.querySelector("td span.line-clamp-2")!.getBoundingClientRect().x),
+    };
+  });
+  console.log(`horizontal alignment ${width}px`, posisiHorizontal);
+  for (const [index, rowCheckboxX] of posisiHorizontal.rowCheckboxX.entries()) {
+    expect(
+      Math.abs(posisiHorizontal.headerCheckboxX - rowCheckboxX),
+      `checkbox header dan baris ${index + 1} tidak sejajar horizontal pada ${width}px`,
+    ).toBeLessThanOrEqual(1);
+  }
+  for (const [index, bodyLabelX] of posisiHorizontal.bodyLabelX.entries()) {
+    expect(
+      Math.abs(posisiHorizontal.headerLabelX - bodyLabelX),
+      `label Customer header dan nama baris ${index + 1} tidak sejajar horizontal pada ${width}px`,
+    ).toBeLessThanOrEqual(1);
+  }
   for (const nama of NAMA_CUSTOMER_DUA_BARIS) {
     const cellText = page
       .locator("tbody tr:not(:has(td[colspan]))")

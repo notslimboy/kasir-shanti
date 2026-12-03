@@ -1441,7 +1441,7 @@ export function PenjualanPage() {
                 <th
                   scope="col"
                   aria-sort={urutan?.kolom === "customer" ? (urutan.arah === "asc" ? "ascending" : "descending") : "none"}
-                  className="sticky left-0 top-0 z-30 w-[240px] min-w-[240px] max-w-[240px] border-r border-border bg-card pb-2 pt-2 text-left font-semibold"
+                  className="sticky left-0 top-0 z-30 w-[240px] min-w-[240px] max-w-[240px] border-r border-border bg-card px-2 pb-2 pt-2 text-left font-semibold"
                 >
                   <div className="flex items-start gap-1">
                     {status !== "hapus" ? (
@@ -1459,7 +1459,7 @@ export function PenjualanPage() {
                     <button
                       type="button"
                       onClick={() => ubahUrutan("customer")}
-                      className={`group -mb-1 inline-flex items-center gap-1 rounded-md px-1 py-0.5 transition-colors hover:text-foreground ${urutan?.kolom === "customer" ? "text-foreground" : "text-muted-foreground"}`}
+                      className={`group -mb-1 -ml-1 inline-flex items-center gap-1 rounded-md px-1 py-0.5 transition-colors hover:text-foreground ${urutan?.kolom === "customer" ? "text-foreground" : "text-muted-foreground"}`}
                     >
                       <span>Customer</span>
                       <span
