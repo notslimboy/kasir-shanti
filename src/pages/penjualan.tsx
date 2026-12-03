@@ -196,6 +196,9 @@ export function PenjualanPage() {
      membuat kasir menekan tombol "Ya" tanpa membaca. */
   const [konfirmasiPermanen, setKonfirmasiPermanen] = useState<Sale | null>(null);
   const [konfirmasiBatalLunas, setKonfirmasiBatalLunas] = useState<Sale | null>(null);
+  const [konfirmasiBulk, setKonfirmasiBulk] = useState<"lunas" | "hapus" | null>(null);
+  const [batchBerjalan, setBatchBerjalan] = useState(false);
+  const [progresBatch, setProgresBatch] = useState<{ selesai: number; total: number; label: string } | null>(null);
   const [customer, setCustomer] = useState("semua");
   const [strukAktif, setStrukAktif] = useState<Sale | null>(null);
   const [custom, setCustom] = useState<DateRange | null>(null);
@@ -610,12 +613,12 @@ export function PenjualanPage() {
      deposit. Refresh rentangnya sama dengan simpanUbah — status "Lunas"
      dihitung dari `paid_amount >= total`, jadi tanpa penarikan ulang Pill
      struknya tetap "Belum Lunas". */
-  const tandaiLunas = async (s: Sale): Promise<HasilPiutang> => {
+  const tandaiLunas = async (s: Sale, opsi: { batch?: boolean } = {}): Promise<HasilPiutang> => {
     setSedangProses(s.id);
     try {
       const hasil = await lunasKanPiutang(s.id);
       if (!hasil.ok) {
-        setCatatan({ tone: "warn", text: hasil.pesan });
+        if (!opsi.batch) setCatatan({ tone: "warn", text: hasil.pesan });
         return hasil;
       }
       /* Status "Lunas" dihitung dari paid_amount >= total. Supabase sudah
@@ -623,23 +626,94 @@ export function PenjualanPage() {
          dilakukan adalah menampilkannya segera — tanpa ini Pill struknya
          tetap "Belum Lunas" sampai rentang ditarik ulang, dan kasir
          mengira pelunasan tidak masuk. */
-      setStrukAktif((prev) =>
-        prev && prev.id === s.id ? { ...prev, status: "lunas" } : prev,
-      );
-      await data.segarkanRentang(tgl(effectiveRange.from), tgl(effectiveRange.to));
-      const segar = (data.struk as Sale[]).find((x) => x.id === s.id);
-      if (segar && segar.status === "lunas") setStrukAktif(segar);
-      setCatatan({
-        tone: "ok",
-        text: `${s.receiptNo} dilunasi${hasil.deposit > 0 ? ` — Rp ${hasil.deposit.toLocaleString("id-ID")} masuk deposit` : ""}.`,
-      });
+      if (!opsi.batch) {
+        setStrukAktif((prev) =>
+          prev && prev.id === s.id ? { ...prev, status: "lunas" } : prev,
+        );
+        await data.segarkanRentang(tgl(effectiveRange.from), tgl(effectiveRange.to));
+        const segar = (data.struk as Sale[]).find((x) => x.id === s.id);
+        if (segar && segar.status === "lunas") setStrukAktif(segar);
+        setCatatan({
+          tone: "ok",
+          text: `${s.receiptNo} dilunasi${hasil.deposit > 0 ? ` — Rp ${hasil.deposit.toLocaleString("id-ID")} masuk deposit` : ""}.`,
+        });
+      }
       return hasil;
     } catch (e) {
       const pesan = `Gagal mencatat pelunasan: ${(e as Error).message}`;
-      setCatatan({ tone: "warn", text: pesan });
+      if (!opsi.batch) setCatatan({ tone: "warn", text: pesan });
       return { ok: false, pesan };
     } finally {
       setSedangProses(null);
+    }
+  };
+
+  const jalankanBulkLunas = async () => {
+    const target = barisPilih.filter((sale) => strukTerpilih.has(sale.id) && sale.status !== "lunas");
+    if (target.length === 0) {
+      setKonfirmasiBulk(null);
+      setCatatan({ tone: "warn", text: "Semua pilihan sudah lunas." });
+      return;
+    }
+    setKonfirmasiBulk(null);
+    setBatchBerjalan(true);
+    setProgresBatch({ selesai: 0, total: target.length, label: "Menandai lunas" });
+    let gagal = 0;
+    try {
+      for (let i = 0; i < target.length; i += 1) {
+        const hasil = await tandaiLunas(target[i], { batch: true });
+        if (!hasil.ok) gagal += 1;
+        setProgresBatch({ selesai: i + 1, total: target.length, label: "Menandai lunas" });
+      }
+      setStrukTerpilih(new Set());
+      if (gagal < target.length) {
+        await data.segarkanRentang(tgl(effectiveRange.from), tgl(effectiveRange.to));
+      }
+      setCatatan({
+        tone: gagal ? "warn" : "ok",
+        text: gagal
+          ? `${target.length - gagal} transaksi berhasil, ${gagal} gagal.`
+          : `${target.length} transaksi ditandai lunas.`,
+      });
+    } finally {
+      setProgresBatch(null);
+      setBatchBerjalan(false);
+    }
+  };
+
+  const jalankanBulkHapus = async () => {
+    const target = barisPilih.filter((sale) => strukTerpilih.has(sale.id) && sale.status !== "terhapus");
+    if (target.length === 0) {
+      setKonfirmasiBulk(null);
+      return;
+    }
+    setKonfirmasiBulk(null);
+    setBatchBerjalan(true);
+    setProgresBatch({ selesai: 0, total: target.length, label: "Menghapus" });
+    let gagal = 0;
+    try {
+      for (let i = 0; i < target.length; i += 1) {
+        try {
+          const hasil = await hapusStruk(target[i].id);
+          if (!hasil.ok) gagal += 1;
+        } catch {
+          gagal += 1;
+        }
+        setProgresBatch({ selesai: i + 1, total: target.length, label: "Menghapus" });
+      }
+      setStrukTerpilih(new Set());
+      if (gagal < target.length) {
+        await data.segarkanRentang(tgl(effectiveRange.from), tgl(effectiveRange.to));
+      }
+      setCatatan({
+        tone: gagal ? "warn" : "ok",
+        text: gagal
+          ? `${target.length - gagal} transaksi berhasil, ${gagal} gagal.`
+          : `${target.length} transaksi dipindahkan ke Terhapus.`,
+      });
+    } finally {
+      setProgresBatch(null);
+      setBatchBerjalan(false);
     }
   };
 
@@ -1277,24 +1351,39 @@ export function PenjualanPage() {
         </div>
 
         {jumlahTerpilih > 0 ? (
-          <div className="mb-3 flex flex-wrap items-center gap-2" role="group" aria-label="Aksi struk terpilih">
+          <div className="mb-3 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center" role="group" aria-label="Aksi struk terpilih">
+            <button
+              type="button"
+              onClick={() => setKonfirmasiBulk("lunas")}
+              disabled={batchBerjalan}
+              className="h-9 min-w-0 rounded-full bg-primary px-3 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 sm:shrink-0 sm:px-4"
+            >
+              Tandai Lunas
+            </button>
             <button
               type="button"
               onClick={cetakStrukTerpilih}
-              className="h-9 shrink-0 rounded-full bg-primary px-4 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+              disabled={batchBerjalan}
+              className="h-9 min-w-0 rounded-full bg-primary px-2 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 sm:shrink-0 sm:px-4"
             >
               Cetak ulang {jumlahTerpilih} struk
             </button>
             <button
               type="button"
-              onClick={() => setStrukTerpilih(new Set())}
-              className="h-9 shrink-0 rounded-full border border-border px-3 text-xs font-semibold text-muted-foreground transition-colors hover:text-foreground"
+              onClick={() => setKonfirmasiBulk("hapus")}
+              disabled={batchBerjalan}
+              className="col-span-2 h-9 rounded-full border border-destructive px-3 text-xs font-semibold text-destructive transition-colors hover:bg-destructive/5 disabled:cursor-not-allowed disabled:opacity-50 sm:col-span-1 sm:shrink-0"
             >
-              Hapus pilihan
+              Hapus
             </button>
-            <span className="text-xs text-muted-foreground" role="status" aria-live="polite">
+            <span className="col-span-2 self-center text-xs text-muted-foreground sm:col-span-1" role="status" aria-live="polite">
               {jumlahTerpilih} struk dipilih dari baris yang tampil.
             </span>
+            {progresBatch ? (
+              <span className="col-span-2 text-xs font-medium text-muted-foreground sm:basis-full" role="status" aria-live="polite">
+                {progresBatch.label} {progresBatch.selesai}/{progresBatch.total}
+              </span>
+            ) : null}
           </div>
         ) : null}
 
@@ -1306,7 +1395,7 @@ export function PenjualanPage() {
             tabIndex={0}
             role="region"
             aria-label="Tabel Detail Struk, geser horizontal untuk melihat kolom lainnya"
-            className="overflow-x-auto overscroll-x-contain [scroll-padding-left:190px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2"
+            className="max-h-[65vh] overflow-auto overscroll-contain [scroll-padding-left:240px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2"
             onPointerDownCapture={(e) => {
               posisiAwalPointer.current = { x: e.clientX, y: e.clientY };
               abaikanKlikSetelahGeser.current = false;
@@ -1337,9 +1426,9 @@ export function PenjualanPage() {
               }
             }}
           >
-            <table className="w-full min-w-[1040px] table-fixed text-sm">
+            <table className="w-full min-w-[1090px] table-fixed text-sm">
               <colgroup>
-                <col className="w-[190px]" />
+                <col className="w-[240px]" />
                 <col className="w-[170px]" />
                 <col className="w-[130px]" />
                 <col className="w-[170px]" />
@@ -1352,7 +1441,7 @@ export function PenjualanPage() {
                 <th
                   scope="col"
                   aria-sort={urutan?.kolom === "customer" ? (urutan.arah === "asc" ? "ascending" : "descending") : "none"}
-                  className="sticky left-0 z-20 w-[190px] min-w-[190px] max-w-[190px] border-r border-border bg-card pb-2 text-left font-semibold"
+                  className="sticky left-0 top-0 z-30 w-[240px] min-w-[240px] max-w-[240px] border-r border-border bg-card pb-2 pt-2 text-left font-semibold"
                 >
                   <div className="flex items-center gap-1">
                     {status !== "hapus" ? (
@@ -1382,22 +1471,22 @@ export function PenjualanPage() {
                     </button>
                   </div>
                 </th>
-                <SortableTh kolom="no" urutan={urutan} onToggle={ubahUrutan}>
+                <SortableTh kolom="no" urutan={urutan} onToggle={ubahUrutan} className="sticky top-0 z-20 bg-card pt-2">
                   No Struk
                 </SortableTh>
-                <SortableTh kolom="tag" urutan={urutan} onToggle={ubahUrutan}>
+                <SortableTh kolom="tag" urutan={urutan} onToggle={ubahUrutan} className="sticky top-0 z-20 bg-card pt-2">
                   Tag
                 </SortableTh>
-                <SortableTh kolom="waktu" urutan={urutan} onToggle={ubahUrutan}>
+                <SortableTh kolom="waktu" urutan={urutan} onToggle={ubahUrutan} className="sticky top-0 z-20 bg-card pt-2">
                   Waktu
                 </SortableTh>
-                <SortableTh kolom="total" urutan={urutan} onToggle={ubahUrutan} align="right" className="pr-5">
+                <SortableTh kolom="total" urutan={urutan} onToggle={ubahUrutan} align="right" className="sticky top-0 z-20 bg-card pt-2 pr-5">
                   Total
                 </SortableTh>
-                <SortableTh kolom="status" urutan={urutan} onToggle={ubahUrutan} className="pl-5">
+                <SortableTh kolom="status" urutan={urutan} onToggle={ubahUrutan} className="sticky top-0 z-20 bg-card pl-5 pt-2">
                   Status
                 </SortableTh>
-                <th scope="col" className="pb-2 text-right font-semibold">
+                <th scope="col" className="sticky top-0 z-20 bg-card pb-2 pt-2 text-right font-semibold">
                   Aksi
                 </th>
               </tr>
@@ -1430,7 +1519,7 @@ export function PenjualanPage() {
                       TIDAK tembus ke sini — tanpa cabang terpilih di bawah,
                       kolom Customer tetap putih sementara kolom lain hijau. */}
                   <td
-                    className={`sticky left-0 z-10 w-[190px] min-w-[190px] max-w-[190px] border-r border-border px-2 py-[11px] transition-colors ${
+                    className={`sticky left-0 z-10 w-[240px] min-w-[240px] max-w-[240px] border-r border-border px-2 py-[11px] transition-colors ${
                       strukTerpilih.has(s.id) ? "bg-muted/70" : "bg-card group-hover:bg-muted/50"
                     }`}
                   >
@@ -1575,6 +1664,36 @@ export function PenjualanPage() {
         sedangProses={strukAktif !== null && sedangProses === strukAktif.id}
         opsiTag={opsiTag}
       />
+
+      <Modal
+        open={konfirmasiBulk !== null}
+        onClose={() => !batchBerjalan && setKonfirmasiBulk(null)}
+        title={konfirmasiBulk === "lunas" ? `Tandai lunas ${jumlahTerpilih} struk?` : `Hapus ${jumlahTerpilih} struk?`}
+        footer={
+          <div className="flex gap-2">
+            <button onClick={() => setKonfirmasiBulk(null)} className={btnGhost + " flex-1"} disabled={batchBerjalan}>
+              Batal
+            </button>
+            <button
+              onClick={() => void (konfirmasiBulk === "lunas" ? jalankanBulkLunas() : jalankanBulkHapus())}
+              disabled={batchBerjalan}
+              className={
+                konfirmasiBulk === "hapus"
+                  ? "h-11 flex-1 rounded-full bg-destructive px-4 font-semibold text-white transition-opacity disabled:opacity-50"
+                  : "h-11 flex-1 rounded-full bg-primary px-4 font-semibold text-primary-foreground transition-opacity disabled:opacity-50"
+              }
+            >
+              {konfirmasiBulk === "lunas" ? "Ya, tandai lunas" : "Ya, hapus"}
+            </button>
+          </div>
+        }
+      >
+        <p className="text-sm text-muted-foreground">
+          {konfirmasiBulk === "lunas"
+            ? "Setiap struk yang belum lunas akan dibayar tepat sebesar sisa tagihan. Deposit tidak berubah."
+            : "Struk aktif akan dipindahkan ke Terhapus. Data tetap bisa dikembalikan dari tab Terhapus."}
+        </p>
+      </Modal>
 
       {/* Konfirmasi hapus.
 

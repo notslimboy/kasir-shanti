@@ -394,6 +394,123 @@ test("cetak ulang pilihan memakai urutan tanggal struk, bukan urutan klik", asyn
   await expect(frame.locator(".receipt-customer-name")).toHaveText(["Cetak Pertama", "Cetak Terakhir"]);
 });
 
+test("aksi pilihan hanya tiga tombol dan bar hilang saat pilihan dibatalkan", async ({ page }) => {
+  await pakaiSupabasePalsu(page, { sales: [SALE_FIXTURE] });
+  await page.goto("/penjualan");
+  await page.waitForLoadState("networkidle");
+
+  const pilih = page.getByRole("checkbox", { name: /Pilih struk .* untuk/ });
+  await pilih.locator("..").click();
+  const bar = page.getByRole("group", { name: "Aksi struk terpilih" });
+  await expect(bar).toBeVisible();
+  await expect(bar.getByRole("button")).toHaveCount(3);
+  await expect(bar.getByRole("button", { name: "Tandai Lunas" })).toBeVisible();
+  await expect(bar.getByRole("button", { name: "Cetak ulang 1 struk" })).toBeVisible();
+  await expect(bar.getByRole("button", { name: "Hapus", exact: true })).toBeVisible();
+  await expect(bar.getByText("Hapus pilihan", { exact: true })).toHaveCount(0);
+  await expect(bar.getByRole("status")).toHaveText("1 struk dipilih dari baris yang tampil.");
+
+  await pilih.locator("..").click();
+  await expect(bar).toHaveCount(0);
+});
+
+test("bulk Tandai Lunas menulis berurutan, melewati lunas, dan merangkum kegagalan", async ({ page }) => {
+  const sales = [
+    { ...SALE_FIXTURE, id: 1, receipt_no: "SH-20261006-0501", customer_name: "Belum Satu", paid_amount: 0 },
+    { ...SALE_FIXTURE, id: 2, receipt_no: "SH-20261006-0502", customer_name: "Sudah Lunas", paid_amount: 35_000 },
+    { ...SALE_FIXTURE, id: 3, receipt_no: "SH-20261006-0503", customer_name: "Belum Tiga", paid_amount: 0 },
+  ];
+  await pakaiSupabasePalsu(page, { sales });
+
+  const paymentWrites: number[] = [];
+  let activePaymentWrites = 0;
+  let maxActivePaymentWrites = 0;
+  await page.route("**/rest/v1/sale_payments**", async (route) => {
+    const request = route.request();
+    if (request.method() !== "POST") return route.fallback();
+    const payload = request.postDataJSON() as { sale_id: number };
+    paymentWrites.push(payload.sale_id);
+    activePaymentWrites += 1;
+    maxActivePaymentWrites = Math.max(maxActivePaymentWrites, activePaymentWrites);
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    activePaymentWrites -= 1;
+    if (payload.sale_id === 3) {
+      await route.fulfill({ status: 500, contentType: "application/json", body: '{"message":"simulated failure"}' });
+      return;
+    }
+    await route.fallback();
+  });
+
+  await page.goto("/penjualan");
+  await page.waitForLoadState("networkidle");
+  for (const no of ["0501", "0502", "0503"]) {
+    const checkbox = page.getByRole("checkbox", { name: new RegExp(`SH-20261006-${no} untuk`) });
+    await checkbox.locator("..").click();
+  }
+  await page.getByRole("button", { name: "Tandai Lunas" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Tandai lunas 3 struk?");
+  await page.getByRole("button", { name: "Ya, tandai lunas" }).click();
+
+  await expect(page.getByRole("status").filter({ hasText: "1 transaksi berhasil, 1 gagal." })).toBeVisible({ timeout: 20_000 });
+  expect(paymentWrites, "struk lunas harus dilewati dan dua pembayaran dicoba sesuai urutan").toEqual([1, 3]);
+  expect(maxActivePaymentWrites, "pembayaran berjalan bersamaan dan dapat menimpa saldo deposit customer").toBe(1);
+  await expect(page.getByRole("group", { name: "Aksi struk terpilih" })).toHaveCount(0);
+});
+
+test("bulk Tandai Lunas mempertahankan pilihan bila semua struk sudah lunas", async ({ page }) => {
+  await pakaiSupabasePalsu(page, {
+    sales: [
+      { ...SALE_FIXTURE, id: 1, receipt_no: "SH-20261006-0551", paid_amount: 35_000 },
+      { ...SALE_FIXTURE, id: 2, receipt_no: "SH-20261006-0552", paid_amount: 35_000 },
+    ],
+  });
+  let paymentWrites = 0;
+  await page.route("**/rest/v1/sale_payments**", async (route) => {
+    if (route.request().method() === "POST") paymentWrites += 1;
+    await route.fallback();
+  });
+
+  await page.goto("/penjualan");
+  await page.waitForLoadState("networkidle");
+  for (const no of ["0551", "0552"]) {
+    await page.getByRole("checkbox", { name: new RegExp(`SH-20261006-${no} untuk`) }).locator("..").click();
+  }
+  await page.getByRole("button", { name: "Tandai Lunas" }).click();
+  await page.getByRole("button", { name: "Ya, tandai lunas" }).click();
+
+  await expect(page.getByRole("status").filter({ hasText: "Semua pilihan sudah lunas." })).toBeVisible();
+  expect(paymentWrites, "struk yang sudah lunas tidak perlu menulis pembayaran baru").toBe(0);
+  await expect(page.getByRole("group", { name: "Aksi struk terpilih" })).toBeVisible();
+  await expect(page.getByText("2 struk dipilih dari baris yang tampil.")).toBeVisible();
+});
+
+test("bulk Hapus meminta konfirmasi dan pembatalan tidak menulis", async ({ page }) => {
+  const sales = [
+    { ...SALE_FIXTURE, id: 1, receipt_no: "SH-20261006-0601", customer_name: "Hapus Satu" },
+    { ...SALE_FIXTURE, id: 2, receipt_no: "SH-20261006-0602", customer_name: "Hapus Dua" },
+  ];
+  await pakaiSupabasePalsu(page, { sales });
+  let deleteWrites = 0;
+  await page.route("**/rest/v1/sales**", async (route) => {
+    if (route.request().method() === "DELETE") deleteWrites += 1;
+    await route.fallback();
+  });
+
+  await page.goto("/penjualan");
+  await page.waitForLoadState("networkidle");
+  for (const no of ["0601", "0602"]) {
+    const checkbox = page.getByRole("checkbox", { name: new RegExp(`SH-20261006-${no} untuk`) });
+    await checkbox.locator("..").click();
+  }
+  await page.getByRole("group", { name: "Aksi struk terpilih" }).getByRole("button", { name: "Hapus", exact: true }).click();
+  await expect(page.getByRole("dialog")).toContainText("Hapus 2 struk?");
+  expect(deleteWrites, "menekan Hapus langsung menulis sebelum konfirmasi").toBe(0);
+  await page.getByRole("button", { name: "Batal", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(deleteWrites, "membatalkan konfirmasi tetap mengirim penghapusan").toBe(0);
+  await expect(page.getByRole("group", { name: "Aksi struk terpilih" })).toBeVisible();
+});
+
 test("checkbox tidak membuka drawer; klik baris tetap membukanya", async ({ page }) => {
   await pakaiSupabasePalsu(page, { sales: [SALE_FIXTURE] });
   await page.goto("/penjualan");
@@ -443,4 +560,5 @@ test("struk Terhapus tidak memiliki checkbox pemilihan", async ({ page }) => {
 
   await expect(page.getByRole("checkbox", { name: /Pilih struk/ })).toHaveCount(0);
   await expect(page.getByRole("checkbox", { name: /Pilih semua/ })).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "Aksi struk terpilih" })).toHaveCount(0);
 });

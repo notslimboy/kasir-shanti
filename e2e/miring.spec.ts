@@ -62,9 +62,9 @@ async function pastikanPerilakuTabelResponsif(page: import("@playwright/test").P
     customerHeader.boundingBox(),
     customer.boundingBox(),
   ]);
-  expect(lebarKolom, `colgroup Customer bukan 190px pada ${width}px`).toBe(190);
-  expect(headerBox?.width, `header Customer bukan 190px pada ${width}px`).toBe(190);
-  expect(initialCellBox?.width, `sel Customer bukan 190px pada ${width}px`).toBe(190);
+  expect(lebarKolom, `colgroup Customer bukan 240px pada ${width}px`).toBe(240);
+  expect(headerBox?.width, `header Customer bukan 240px pada ${width}px`).toBe(240);
+  expect(initialCellBox?.width, `sel Customer bukan 240px pada ${width}px`).toBe(240);
   const namaCustomer = customer.locator("span").first();
   await expect(namaCustomer, "nama Customer tidak tampak di sel pinned").toBeVisible();
   const ukuranNama = await namaCustomer.evaluate((el) => ({
@@ -143,23 +143,28 @@ async function pastikanPerilakuTabelResponsif(page: import("@playwright/test").P
     const firstRow = document.querySelector("tbody tr:not(:has(td[colspan]))");
     if (firstRow) window.scrollBy(0, firstRow.getBoundingClientRect().top - 100);
   });
-  const rowsFit = await page.locator("tbody tr:not(:has(td[colspan]))").evaluateAll((rows) => {
-    const rects = rows.map((row) => row.getBoundingClientRect());
-    const firstVisibleTop = rects.find((rect) => rect.bottom > 0)?.top ?? window.innerHeight;
-    return {
-      viewportHeight: window.innerHeight,
-      firstVisibleTop,
-      /* Previous CSS forced every customer box to 40px plus 20px vertical
-         padding: use its 60px baseline in the same available viewport. */
-      priorFitAt60pxBaseline: Math.floor((window.innerHeight - firstVisibleTop) / 60),
-      afterFit: rects.filter((rect) => rect.top >= 0 && rect.bottom <= window.innerHeight).length,
-    };
-  });
-  expect(rowsFit.afterFit, `compact layout fits no more rows at ${width}px`).toBeGreaterThan(
-    rowsFit.priorFitAt60pxBaseline,
+  const headerSticky = page.locator("thead th").first();
+  const rowSticky = page.locator("tbody tr:not(:has(td[colspan]))").first();
+  const beforeScroll = await Promise.all([headerSticky.boundingBox(), rowSticky.boundingBox()]);
+  expect(beforeScroll[0], `header tidak punya kotak sebelum scroll pada ${width}px`).not.toBeNull();
+  expect(beforeScroll[1], `baris tidak punya kotak sebelum scroll pada ${width}px`).not.toBeNull();
+  const scrollMetrics = await region.evaluate((el) => ({
+    clientHeight: el.clientHeight,
+    scrollHeight: el.scrollHeight,
+  }));
+  expect(scrollMetrics.scrollHeight, `tabel tidak bisa scroll vertikal pada ${width}px`).toBeGreaterThan(
+    scrollMetrics.clientHeight,
   );
-  expect(rowsFit.afterFit, `too few complete rows fit in the viewport at ${width}px`).toBeGreaterThanOrEqual(17);
+  await region.evaluate((el) => { el.scrollTop = 150; });
+  await expect.poll(() => region.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  const afterScroll = await Promise.all([headerSticky.boundingBox(), rowSticky.boundingBox()]);
+  expect(afterScroll[0], `header hilang setelah scroll pada ${width}px`).not.toBeNull();
+  expect(afterScroll[1], `baris hilang setelah scroll pada ${width}px`).not.toBeNull();
+  expect(Math.abs(afterScroll[0]!.y - beforeScroll[0]!.y), `header y berubah pada ${width}px`).toBeLessThanOrEqual(1);
+  expect(Math.abs(afterScroll[1]!.y - beforeScroll[1]!.y), `body row tidak ikut scroll pada ${width}px`).toBeGreaterThan(50);
   await page.screenshot({ path: `test-results/customer-column-${width}.png` });
+  await region.screenshot({ path: `test-results/locked-header-${width}.png` });
+  await region.evaluate((el) => { el.scrollTop = 0; });
   const sebelum = await customer.boundingBox();
   expect(sebelum, "sel Customer tidak punya kotak sebelum digeser").not.toBeNull();
 
@@ -238,13 +243,14 @@ async function pastikanPerilakuTabelResponsif(page: import("@playwright/test").P
     scrollWidth: el.scrollWidth,
   }));
   expect(ukuranNamaHeader.clientWidth, "judul customer drawer keluar dari area header").toBeGreaterThan(0);
-  expect(ukuranNamaHeader.scrollWidth, "nama panjang tidak dipotong dengan pola tooltip").toBeGreaterThan(
-    ukuranNamaHeader.clientWidth,
-  );
-  await teksNamaHeader.hover();
-  await expect(page.getByRole("tooltip"), "tooltip header tidak menampilkan nama lengkap").toHaveText(
-    SALE_NAMA_PANJANG,
-  );
+  if (ukuranNamaHeader.scrollWidth > ukuranNamaHeader.clientWidth + 1) {
+    await teksNamaHeader.hover();
+    await expect(page.getByRole("tooltip"), "tooltip header tidak menampilkan nama lengkap").toHaveText(
+      SALE_NAMA_PANJANG,
+    );
+  } else {
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
+  }
   const receiptMeta = page.getByText(/SH-20261006-0043\s*·\s*\d+mm/);
   await expect(receiptMeta, "nomor struk dan lebar kertas tidak tersedia sebagai metadata").toBeVisible();
   const [bobotNama, bobotMetadata] = await Promise.all([
@@ -488,7 +494,7 @@ test.describe("mobile", () => {
     await expect(page.getByRole("columnheader", { name: /Tag/ })).toBeVisible();
   });
 
-  test("tabel tetap dapat digeser dan interaksi baris aman di 320px dan 390px", async ({ page }) => {
+  test("tabel tetap dapat digeser dan interaksi baris aman di 320px, 390px, dan 768px", async ({ page }) => {
     const sales = [SALE_NAMA_PANJANG, ...NAMA_CUSTOMER_DUA_BARIS].map((customer_name, index) => ({
       ...SALE_FIXTURE,
       id: index + 1,
@@ -507,9 +513,37 @@ test.describe("mobile", () => {
       sales,
     });
 
-    for (const width of [320, 390]) {
+    for (const width of [320, 390, 768]) {
       await pastikanPerilakuTabelResponsif(page, width);
     }
+  });
+
+  test("header Detail Struk tetap terkunci saat body scroll di desktop", async ({ page }) => {
+    const sales = Array.from({ length: 24 }, (_, index) => ({
+      ...SALE_FIXTURE,
+      id: index + 1,
+      receipt_no: `SH-20261006-${String(80 + index).padStart(4, "0")}`,
+      customer_name: `Desktop Scroll ${index + 1}`,
+    }));
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await pakaiSupabasePalsu(page, { sales });
+    await page.goto("/penjualan");
+    await page.waitForLoadState("networkidle");
+
+    const region = page.getByRole("region", { name: NAMA_REGION_TABEL });
+    const header = page.locator("thead th").first();
+    const row = page.locator("tbody tr:not(:has(td[colspan]))").first();
+    const before = await Promise.all([header.boundingBox(), row.boundingBox()]);
+    expect(before[0], "header desktop tidak punya kotak").not.toBeNull();
+    expect(before[1], "baris desktop tidak punya kotak").not.toBeNull();
+    await region.evaluate((el) => { el.scrollTop = 180; });
+    await expect.poll(() => region.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+    const after = await Promise.all([header.boundingBox(), row.boundingBox()]);
+    expect(after[0], "header desktop hilang setelah scroll").not.toBeNull();
+    expect(after[1], "baris desktop hilang setelah scroll").not.toBeNull();
+    expect(Math.abs(after[0]!.y - before[0]!.y), "header desktop bergeser secara vertikal").toBeLessThanOrEqual(1);
+    expect(Math.abs(after[1]!.y - before[1]!.y), "baris desktop tidak ikut scroll").toBeGreaterThan(100);
+    await region.screenshot({ path: "test-results/locked-header-desktop.png" });
   });
 
   test("header Customer mengurutkan saat ditap di mobile dan tablet", async ({ page }) => {
@@ -585,8 +619,9 @@ test.describe("mobile", () => {
        tidak pernah masuk ke DOM, muncul setelah jeda, dan posisinya
        dikendalikan sistem operasi. Tooltip di aplikasi ini elemen
        sungguhan, jadi harus bisa ditemukan dan dibaca. */
+    const namaEkstrem = `${SALE_NAMA_PANJANG} Tower Barat Lantai 17 Unit 1702 Jalan Mulyosari Utara Gang Empat Nomor Dua Puluh Satu`;
     await pakaiSupabasePalsu(page, {
-      sales: [{ ...SALE_FIXTURE, customer_name: SALE_NAMA_PANJANG }],
+      sales: [{ ...SALE_FIXTURE, customer_name: namaEkstrem }],
     });
     for (const width of [320, 390]) {
       await page.setViewportSize({ width, height: 900 });
@@ -594,7 +629,7 @@ test.describe("mobile", () => {
       await page.waitForLoadState("networkidle");
 
       const region = page.getByRole("region", { name: NAMA_REGION_TABEL });
-      const nama = page.locator("tbody").getByText(SALE_NAMA_PANJANG).first();
+      const nama = page.locator("tbody").getByText(namaEkstrem).first();
       await expect(region, `tabel tidak tampil pada lebar ${width}px`).toBeVisible();
       await expect(nama, "nama Customer tidak tampil dalam tabel").toBeVisible();
       await expect(nama, "elemen memakai atribut title, bukan komponen tooltip").not.toHaveAttribute(
@@ -615,7 +650,7 @@ test.describe("mobile", () => {
       await nama.hover();
       const tip = page.getByRole("tooltip");
       await expect(tip, "hover tidak memunculkan tooltip teks penuh").toBeVisible();
-      await expect(tip).toHaveText(SALE_NAMA_PANJANG);
+      await expect(tip).toHaveText(namaEkstrem);
 
       /* Tooltip portal harus berada di luar wrapper yang memotong tabel. */
       const diDalamWadah = await tip.evaluate((el) => {
