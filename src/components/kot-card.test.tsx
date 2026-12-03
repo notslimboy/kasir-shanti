@@ -7,10 +7,7 @@ import userEvent from "@testing-library/user-event";
 import { KotCard } from "./kot-card";
 import type { KotTicket } from "@/lib/kot";
 
-/* Bagian CATATAN ITEM di KOT yang dicetak.
-
-   Pemilik memakai baris berlabel terpisah, supaya nama yang membungkus tidak
-   tampak seperti lanjutan catatan. Uji teks cetak, bukan cuma data ticket. */
+/* Printed CATATAN ITEM: customer comes first, then request. */
 
 afterEach(cleanup);
 
@@ -38,7 +35,7 @@ function barisCatatan(): string[] {
 }
 
 describe("KotCard — CATATAN ITEM", () => {
-  it("mencetak setiap pemilik di baris berlabel terpisah", async () => {
+  it("prints each customer before its own request", async () => {
     await bukaPratinjau(
       tiket([
         { name: "Es Campur", note: "tanpa susu; tanpa apokat", customer: "Anis BTH", quantity: 1 },
@@ -55,25 +52,24 @@ describe("KotCard — CATATAN ITEM", () => {
       "1x Es Campur: tanpa susu; tanpa apokat",
       "1x Es Campur: tanpa susu; tanpa apokat",
     ]);
-    expect(screen.getAllByText("PEMILIK:")).toHaveLength(2);
-    expect(screen.getByText("Anis BTH", { exact: true })).toBeInTheDocument();
-    expect(screen.getByText("Bumi Galaxy Permai M3 / 17", { exact: true })).toBeInTheDocument();
+    expect(screen.getAllByTestId("kot-customer-line").map((el) => el.textContent)).toEqual([
+      "CUSTOMER: Anis BTH",
+      "CUSTOMER: Bumi Galaxy Permai M3 / 17",
+    ]);
   });
 
-  it("customer kosong tidak meninggalkan pemisah menggantung", async () => {
+  it("omits customer label cleanly when customer is empty", async () => {
     await bukaPratinjau(
       tiket([{ name: "Es Campur", note: "tanpa susu", customer: "", quantity: 2 }]),
     );
 
     const baris = barisCatatan();
     expect(baris).toEqual(["2x Es Campur: tanpa susu"]);
-    expect(screen.queryByText(/^PEMILIK:/)).not.toBeInTheDocument();
+    expect(screen.queryByTestId("kot-customer-line")).not.toBeInTheDocument();
     expect(baris[0].trimEnd()).toBe(baris[0]);
   });
 
-  it("nama customer panjang tetap utuh dan punya label sendiri", async () => {
-    /* Nama panjang membungkus di bawah PEMILIK; alamat lengkap harus tetap
-       ada, terutama bagian akhirnya yang membedakan alamat. */
+  it("keeps long customer names intact and anchored by CUSTOMER", async () => {
     await bukaPratinjau(
       tiket([
         {
@@ -85,10 +81,9 @@ describe("KotCard — CATATAN ITEM", () => {
       ]),
     );
 
-    const el = screen.getByText("Bumi Galaxy Permai M3 / 17", { exact: true });
+    const el = screen.getByTestId("kot-customer-line");
     expect(el).toHaveClass("break-words");
-    expect(el).toHaveClass("pl-2");
     expect(el).not.toHaveClass("truncate");
-    expect(el.textContent).toBe("Bumi Galaxy Permai M3 / 17");
+    expect(el.textContent).toBe("CUSTOMER: Bumi Galaxy Permai M3 / 17");
   });
 });

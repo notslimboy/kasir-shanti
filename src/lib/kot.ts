@@ -1,3 +1,4 @@
+import { isHalfVariantName } from "./pricing";
 import { normalizeKey } from "./utils";
 
 /* ==========================================================================
@@ -22,9 +23,9 @@ import { normalizeKey } from "./utils";
      Ayam Goreng BaPut        12x   <- diurut qty terbesar
      Nasi Goreng             40x
      ----------------
-      CATATAN ITEM                 <- hanya kalau ada
-      2x Nasi Goreng: sambal pisah
-      PEMILIK: Anis BTH
+       CATATAN ITEM                 <- hanya kalau ada
+       CUSTOMER: Anis BTH
+       2x Nasi Goreng: sambal pisah
      ----------------
      TOTAL ITEM             128
 
@@ -41,8 +42,8 @@ export type KotItemTotal = { name: string; quantity: number; total: number };
 export type KotNote = {
   name: string;
   note: string;
-  /** Pemilik catatan. Boleh "" kalau pemanggil memang tidak punya customer;
-   *  komponen cetak lalu tidak menulis baris pemilik kosong. */
+  /** Customer for note. May be "" when caller has no customer; print view
+   *  then omits customer label rather than printing an empty one. */
   customer: string;
   quantity: number;
 };
@@ -70,9 +71,12 @@ export type SaleForKot = {
 };
 
 /**
- * Nama yang dicetak di KOT. Meniru getReceiptItemDisplayName() di app lama:
- * varian selain "Normal" ikut disebut, karena dapur harus tahu "Separuh"
- * bukan "Normal".
+ * Nama yang dicetak di struk pelanggan. Meniru getReceiptItemDisplayName() di
+ * app lama: varian selain "Normal" ikut disebut, karena pelanggan yang membayar
+ * setengah porsi harus melihat "Separuh" di struknya.
+ *
+ * Dipakai juga oleh `namaItemStruk` (struk.ts) — karena itu nama ini TIDAK
+ * menggabungkan varian separuh. Untuk baris KOT, pakai `namaBarisKot`.
  */
 export function namaItemKot(line: KotLine): string {
   const varian = String(line.variant ?? "").trim();
@@ -80,11 +84,84 @@ export function namaItemKot(line: KotLine): string {
   return `${line.name} (${varian})`;
 }
 
-/** Angka qty dapur: bulat kalau bulat, 2 desimal kalau bukan (mis. 1,5 porsi). */
+/**
+ * Nama baris di rekap KOT.
+ *
+ * KOT bukan struk: dapur memasak "Sayur Sop 5 1/2", bukan "Sayur Sop" dan
+ * "Sayur Sop (Separuh)" sebagai dua baris terpisah. Jadi varian separuh TIDAK
+ * ikut jadi bagian nama — porsinya yang setengah dihitung di `porsiLine`,
+ * lalu dicetak sebagai pecahan campuran. Varian lain (Jumbo, Paket 5) tetap
+ * disebut, karena itu menu yang benar-benar berbeda.
+ */
+export function namaBarisKot(line: KotLine): string {
+  const varian = String(line.variant ?? "").trim();
+  if (isHalfVariantName(varian)) return line.name;
+  return namaItemKot(line);
+}
+
+/**
+ * Porsi yang harus dimasak untuk satu baris struk.
+ *
+ * Dua hal yang tidak sama dan tidak boleh tertukar:
+ *
+ *   - `line.qty` adalah jumlah UNIT yang ditagih. Varian "Separuh" disimpan
+ *     sebagai qty 1 (lihat normalisasiSeparuh di status-draft.ts), karena
+ *     uangnya dihitung dari harga varian separuh — bukan dari 0,5 x harga
+ *     normal.
+ *   - Porsi dapur untuk unit itu adalah 0,5. Kalau 1 ikut dijumlahkan, KOT
+ *     meminta dapur memasak satu porsi penuh untuk pesanan setengah porsi.
+ *
+ * Satu jalur lama masih menyimpan qty 0,5 langsung (produk yang namanya sudah
+ * "… 1/2", mis. "Oseng Tahu Tempe 1/2"): di situ qty-nya sendiri sudah angka
+ * porsi, jadi tidak dikalikan lagi.
+ */
+function porsiLine(line: KotLine, qty: number): number {
+  if (!isHalfVariantName(String(line.variant ?? ""))) return qty;
+  return qty < 1 ? qty : qty * 0.5;
+}
+
+/**
+ * Catatan yang benar-benar perlu dikerjakan dapur.
+ *
+ * "setengah porsi" bukan perintah masak — itu penanda porsi yang sudah
+ * terbaca sendiri di baris item ("1/2x Sayur Sop"). Mencetaknya lagi di
+ * CATATAN ITEM membuat dapur membaca hal yang sama dua kali, dan perintah
+ * yang sungguhan jadi tenggelam di antaranya.
+ *
+ * Dibuang per bagian, bukan hanya saat catatannya persis "setengah porsi":
+ * satu baris bisa memuat beberapa catatan yang digabung dengan ";", mis.
+ * "setengah porsi; kuah banyak" — yang setengah dibuang, "kuah banyak" tetap
+ * sampai ke dapur. Pencocokannya lewat isHalfVariantName supaya "setengah",
+ * "separuh", "1/2", dan "separuh porsi" semuanya ikut terbuang; jangan
+ * dicocokkan dengan string sendiri.
+ */
+export function catatanDapur(note: string): string {
+  return String(note ?? "")
+    .split(";")
+    .map((bagian) => bagian.trim())
+    .filter((bagian) => bagian !== "" && !isHalfVariantName(bagian))
+    .join("; ");
+}
+
+/**
+ * Angka qty dapur: bulat kalau bulat, pecahan campuran untuk setengah
+ * ("5 1/2", bukan "5,5"), 2 desimal Indonesia untuk pecahan lain.
+ *
+ * Setengah porsi ditulis apa adanya seperti orang menulis pesanan di kertas:
+ * lima porsi utuh tambah satu separuh = "5 1/2". "5,5" terbaca sebagai angka
+ * ukur, bukan jumlah porsi.
+ */
 export function formatQtyDapur(value: number): string {
   const q = Number(value || 0);
   if (!Number.isFinite(q)) return "0";
   if (Number.isInteger(q)) return String(q);
+
+  const utuh = Math.trunc(q);
+  const sisa = Math.abs(q - utuh);
+  if (Math.abs(sisa - 0.5) < 1e-9) {
+    if (utuh === 0) return q < 0 ? "-1/2" : "1/2";
+    return `${utuh} 1/2`;
+  }
   return new Intl.NumberFormat("id-ID", { maximumFractionDigits: 2 }).format(q);
 }
 
@@ -111,7 +188,8 @@ export function labelRentangKot(from: Date, to: Date): string {
  * Bangun KOT dari sekumpulan struk pada satu rentang tanggal.
  *
  * Urutannya penting dan diwarisi dari app lama:
- *   1. agregasi per nama item (varian sudah ikut jadi bagian nama)
+ *   1. agregasi per nama item (varian non-separuh ikut jadi bagian nama;
+ *      varian separuh digabung ke item induknya dengan porsi 0,5)
  *   2. hanya quantity > 0 yang ikut
  *   3. urut qty terbesar; seri dipecah total, lalu nama secara locale id-ID
  *   4. catatan digabung per (nama, catatan, customer), diurut nama, catatan,
@@ -142,17 +220,24 @@ export function buildKitchenOrderTicket(
        "belum" (belum dibayar) tetap harus dimasak. */
     if (sale.status === "terhapus") continue;
     for (const line of sale.lines ?? []) {
-      const name = namaItemKot(line);
+      const name = namaBarisKot(line);
       const quantity = Number(line.qty || 0);
       if (!Number.isFinite(quantity) || quantity <= 0) continue;
 
-      itemCount += quantity;
+      /* `quantity` = unit yang ditagih (uang), `porsi` = porsi yang dimasak.
+         Untuk baris separuh keduanya berbeda: qty 1, porsi 0,5. */
+      const porsi = porsiLine(line, quantity);
+
+      itemCount += porsi;
       const current = itemMap.get(name) ?? { name, quantity: 0, total: 0 };
-      current.quantity += quantity;
+      current.quantity += porsi;
+      /* `total` itu UANG, bukan porsi: harga separuh × qty 1 = harga separuh.
+         Angka ini cuma dipakai untuk memecah seri di pengurutan, jadi tidak
+         ikut dicetak — tapi harus tetap uang yang benar. */
       current.total += Number(line.price || 0) * quantity;
       itemMap.set(name, current);
 
-      const note = String(line.note ?? "").trim();
+      const note = catatanDapur(String(line.note ?? ""));
       if (note) {
         const customer = String(sale.customer ?? "").trim();
         /* Customer ikut jadi bagian kunci. Dua orang yang sama-sama menulis
@@ -161,7 +246,7 @@ export function buildKitchenOrderTicket(
            orang yang salah. */
         const key = `${normalizeKey(name)}\u0000${normalizeKey(note)}\u0000${normalizeKey(customer)}`;
         const n = noteMap.get(key) ?? { name, note, customer, quantity: 0 };
-        n.quantity += quantity;
+        n.quantity += porsi;
         noteMap.set(key, n);
       }
     }

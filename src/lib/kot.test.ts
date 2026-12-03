@@ -4,6 +4,7 @@ import {
   buildKitchenOrderTicket,
   formatQtyDapur,
   labelRentangKot,
+  namaBarisKot,
   namaItemKot,
   type KotLine,
 } from "./kot";
@@ -15,6 +16,10 @@ import {
 const HARI = new Date(2026, 8, 30);
 
 describe("namaItemKot", () => {
+  /* Nama ini dipakai struk pelanggan (struk.ts: namaItemStruk), BUKAN KOT.
+     Pelanggan yang membayar setengah porsi harus melihat "Separuh" di
+     struknya, jadi varian separuh tetap disebut di sini. Baris KOT memakai
+     namaBarisKot, yang menggabungkannya ke item induk. */
   const l = (variant: string): KotLine => ({
     name: "Nasi Goreng", variant, qty: 1, price: 20_000,
   });
@@ -32,12 +37,43 @@ describe("namaItemKot", () => {
   });
 });
 
+describe("namaBarisKot", () => {
+  const l = (variant: string): KotLine => ({
+    name: "Sayur Sop", variant, qty: 1, price: 20_000,
+  });
+
+  it("separuh digabung ke item induk, tidak jadi baris sendiri", () => {
+    expect(namaBarisKot(l("Separuh"))).toBe("Sayur Sop");
+    expect(namaBarisKot(l("separuh"))).toBe("Sayur Sop");
+    expect(namaBarisKot(l("1/2"))).toBe("Sayur Sop");
+    expect(namaBarisKot(l("Setengah"))).toBe("Sayur Sop");
+  });
+
+  it("varian lain tetap disebut — itu menu yang berbeda", () => {
+    expect(namaBarisKot(l("Normal"))).toBe("Sayur Sop");
+    expect(namaBarisKot(l("Jumbo"))).toBe("Sayur Sop (Jumbo)");
+    expect(namaBarisKot(l("Paket 5"))).toBe("Sayur Sop (Paket 5)");
+  });
+});
+
 describe("formatQtyDapur", () => {
-  it("bulat ditulis polos, pecahan pakai format Indonesia", () => {
+  it("bulat ditulis polos", () => {
     expect(formatQtyDapur(40)).toBe("40");
-    expect(formatQtyDapur(1.5)).toBe("1,5");
+    expect(formatQtyDapur(3)).toBe("3");
     expect(formatQtyDapur(0)).toBe("0");
     expect(formatQtyDapur(Number.NaN)).toBe("0");
+  });
+
+  it("setengah ditulis pecahan campuran, bukan desimal", () => {
+    // Dapur menulis "5 1/2" di kertas, bukan "5,5".
+    expect(formatQtyDapur(0.5)).toBe("1/2");
+    expect(formatQtyDapur(1.5)).toBe("1 1/2");
+    expect(formatQtyDapur(5.5)).toBe("5 1/2");
+  });
+
+  it("pecahan selain setengah tetap format Indonesia", () => {
+    expect(formatQtyDapur(2.25)).toBe("2,25");
+    expect(formatQtyDapur(0.75)).toBe("0,75");
   });
 });
 
@@ -68,19 +104,82 @@ describe("buildKitchenOrderTicket: agregasi", () => {
     expect(k.itemTotals).toHaveLength(2);
   });
 
-  it("varian berbeda TIDAK digabung", () => {
+  it("varian non-separuh berbeda TIDAK digabung", () => {
     const k = buildKitchenOrderTicket(
       [
         { lines: [{ name: "Nasi Goreng", variant: "Normal", qty: 2, price: 20_000 }] },
-        { lines: [{ name: "Nasi Goreng", variant: "Separuh", qty: 7, price: 10_000 }] },
+        { lines: [{ name: "Nasi Goreng", variant: "Jumbo", qty: 3, price: 30_000 }] },
+        { lines: [{ name: "Nasi Goreng", variant: "Paket 5", qty: 1, price: 95_000 }] },
       ],
       HARI, HARI,
     );
     expect(k.itemTotals.map((i) => i.name).sort()).toEqual([
       "Nasi Goreng",
-      "Nasi Goreng (Separuh)",
+      "Nasi Goreng (Jumbo)",
+      "Nasi Goreng (Paket 5)",
     ]);
-    expect(k.itemCount).toBe(9);
+    expect(k.itemCount).toBe(6);
+  });
+
+  it("separuh DIGABUNG ke item induk, bukan baris sendiri", () => {
+    /* Pemilik: "5 1/2 sayur sop" — lima porsi utuh tambah satu separuh.
+       Bukan lima baris "Sayur Sop" dan satu baris "Sayur Sop (Separuh)". */
+    const k = buildKitchenOrderTicket(
+      [
+        { lines: [{ name: "Sayur Sop", variant: "Normal", qty: 5, price: 20_000 }] },
+        { lines: [{ name: "Sayur Sop", variant: "Separuh", qty: 1, price: 10_000 }] },
+      ],
+      HARI, HARI,
+    );
+    expect(k.itemTotals).toHaveLength(1);
+    expect(k.itemTotals[0].name).toBe("Sayur Sop");
+    expect(k.itemTotals[0].quantity).toBe(5.5);
+    expect(formatQtyDapur(k.itemTotals[0].quantity)).toBe("5 1/2");
+  });
+
+  it("separuh saja = setengah porsi, dicetak 1/2", () => {
+    const k = buildKitchenOrderTicket(
+      [{ lines: [{ name: "Sayur Sop", variant: "Separuh", qty: 1, price: 10_000 }] }],
+      HARI, HARI,
+    );
+    expect(k.itemTotals).toHaveLength(1);
+    expect(k.itemTotals[0].name).toBe("Sayur Sop");
+    expect(k.itemTotals[0].quantity).toBe(0.5);
+    expect(formatQtyDapur(k.itemTotals[0].quantity)).toBe("1/2");
+  });
+
+  it("TOTAL ITEM menghitung separuh sebagai 0,5, bukan 1", () => {
+    const k = buildKitchenOrderTicket(
+      [
+        { lines: [{ name: "Sayur Sop", variant: "Normal", qty: 5, price: 20_000 }] },
+        { lines: [{ name: "Sayur Sop", variant: "Separuh", qty: 1, price: 10_000 }] },
+      ],
+      HARI, HARI,
+    );
+    expect(k.itemCount).toBe(5.5);
+    expect(k.itemCount).toBe(k.itemTotals.reduce((a, i) => a + i.quantity, 0));
+  });
+
+  it("uang baris separuh tetap harga separuh, tidak ikut dibagi lagi", () => {
+    // `total` adalah UANG (hanya pemecah seri di pengurutan): harga separuh
+    // 10.000 × qty 1 = 10.000. Porsinya yang 0,5, bukan uangnya.
+    const k = buildKitchenOrderTicket(
+      [{ lines: [{ name: "Sayur Sop", variant: "Separuh", qty: 1, price: 10_000 }] }],
+      HARI, HARI,
+    );
+    expect(k.itemTotals[0].total).toBe(10_000);
+    expect(k.itemTotals[0].quantity).toBe(0.5);
+  });
+
+  it("baris lama qty 0,5 + Separuh tidak dibagi dua kali", () => {
+    /* Jalur lama (produk yang namanya sudah "… 1/2") menyimpan qty 0,5
+       langsung. Di situ qty-nya sudah angka porsi. */
+    const k = buildKitchenOrderTicket(
+      [{ lines: [{ name: "Oseng Tahu Tempe 1/2", variant: "Separuh", qty: 0.5, price: 10_000 }] }],
+      HARI, HARI,
+    );
+    expect(k.itemTotals[0].quantity).toBe(0.5);
+    expect(k.itemTotals[0].total).toBe(5_000);
   });
 
   it("diurutkan qty terbesar lebih dulu", () => {
@@ -194,6 +293,25 @@ describe("buildKitchenOrderTicket: catatan item", () => {
     });
   });
 
+  it("catatan baris separuh ikut dihitung 0,5 porsi", () => {
+    const k = buildKitchenOrderTicket(
+      [
+        {
+          customer: "Anis BTH",
+          lines: [{ name: "Sayur Sop", variant: "Normal", qty: 2, price: 20_000, note: "kuah banyak" }],
+        },
+        {
+          customer: "Anis BTH",
+          lines: [{ name: "Sayur Sop", variant: "Separuh", qty: 1, price: 10_000, note: "kuah banyak" }],
+        },
+      ],
+      HARI, HARI,
+    );
+    expect(k.notedItems).toHaveLength(1);
+    expect(k.notedItems[0].name).toBe("Sayur Sop");
+    expect(k.notedItems[0].quantity).toBe(2.5);
+    expect(formatQtyDapur(k.notedItems[0].quantity)).toBe("2 1/2");
+  });
   /* Kenapa dipecah per customer: dapur memegang kertas, bukan layar. Satu
      baris "2x Es Campur: tanpa susu" tanpa nama pemiliknya bisa dikirim ke
      alamat mana saja. Yang diuji di sini bukan tampilan, tapi fakta bahwa
@@ -308,6 +426,49 @@ describe("buildKitchenOrderTicket: catatan item", () => {
     );
     expect(k.notedItems).toEqual([]);
     expect(k.itemTotals).toHaveLength(1);
+  });
+
+  /* "setengah porsi" itu penanda porsi, bukan perintah dapur: porsinya sudah
+     terbaca di baris item ("1/2x Sayur Sop"). Mencetaknya di CATATAN ITEM
+     membuat dapur membaca hal yang sama dua kali. */
+  it("catatan penanda setengah porsi tidak dicetak", () => {
+    const k = buildKitchenOrderTicket(
+      [{
+        lines: [
+          { name: "Sayur Sop", variant: "Separuh", qty: 1, price: 10_000, note: "setengah porsi" },
+        ],
+      }],
+      HARI, HARI,
+    );
+    expect(k.notedItems).toEqual([]);
+    // Barisnya sendiri tetap ada — yang dibuang cuma catatannya.
+    expect(k.itemTotals).toHaveLength(1);
+    expect(formatQtyDapur(k.itemTotals[0].quantity)).toBe("1/2");
+  });
+
+  it("penanda setengah dibuang, catatan dapur lain pada baris yang sama tetap dicetak", () => {
+    const k = buildKitchenOrderTicket(
+      [{
+        customer: "Zaki",
+        lines: [
+          { name: "Sayur Sop", variant: "Separuh", qty: 1, price: 10_000, note: "setengah porsi; kuah banyak" },
+        ],
+      }],
+      HARI, HARI,
+    );
+    expect(k.notedItems).toHaveLength(1);
+    expect(k.notedItems[0].note).toBe("kuah banyak");
+    expect(k.notedItems[0].customer).toBe("Zaki");
+  });
+
+  it("semua penanda setengah dibuang kalau catatannya cuma penanda itu", () => {
+    for (const penanda of ["setengah", "separuh", "1/2", "separuh porsi", "Setengah Porsi"]) {
+      const k = buildKitchenOrderTicket(
+        [{ lines: [{ name: "Sayur Sop", variant: "Separuh", qty: 1, price: 10_000, note: penanda }] }],
+        HARI, HARI,
+      );
+      expect(k.notedItems, `penanda "${penanda}" harus terbuang`).toEqual([]);
+    }
   });
 
   it("catatan kosong dan spasi diabaikan", () => {

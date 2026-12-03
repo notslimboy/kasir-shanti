@@ -211,22 +211,23 @@ export function KotCard({
                 <div className="my-2 border-t border-dashed border-black/50 lg:my-1" />
                 <div className="font-bold">CATATAN ITEM</div>
                 {ticket.notedItems.map((n) => {
-                  /* Pemilik selalu mendapat baris berlabel sendiri. Kalau
-                     nama panjang membungkus, label tetap menandainya sebagai
-                     pemilik, bukan lanjutan catatan. */
+                  /* Customer comes first so cooks can scan for the person,
+                     then read the request. A wrapped name stays anchored to
+                     its explicit label; it never trails a separator. */
                   const customer = n.customer.trim();
                   return (
                     <div
                       key={`${n.name}-${n.note}-${n.customer}`}
-                      className="mb-1 min-w-0 break-words font-bold"
+                      className="mb-1 min-w-0 break-words font-bold leading-tight"
                     >
-                      <div data-testid="kot-note-line">{formatQtyDapur(n.quantity)}x {n.name}: {n.note}</div>
                       {customer && (
-                        <>
-                          <div>PEMILIK:</div>
-                          <div className="min-w-0 break-words pl-2">{customer}</div>
-                        </>
+                        <div data-testid="kot-customer-line" className="min-w-0 break-words">
+                          CUSTOMER: {customer}
+                        </div>
                       )}
+                      <div data-testid="kot-note-line" className="min-w-0 break-words">
+                        {formatQtyDapur(n.quantity)}x {n.name}: {n.note}
+                      </div>
                     </div>
                   );
                 })}
