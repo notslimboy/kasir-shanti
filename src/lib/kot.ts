@@ -159,8 +159,10 @@ export function formatQtyDapur(value: number): string {
   const utuh = Math.trunc(q);
   const sisa = Math.abs(q - utuh);
   if (Math.abs(sisa - 0.5) < 1e-9) {
-    if (utuh === 0) return q < 0 ? "-1/2" : "1/2";
-    return `${utuh} 1/2`;
+    /* Simbol pecahan, bukan "1/2": di kertas 58mm "5 1/2" memakan tiga
+       karakter lebih banyak dan terbaca seperti dua angka terpisah. */
+    if (utuh === 0) return q < 0 ? "-½" : "½";
+    return `${utuh}½`;
   }
   return new Intl.NumberFormat("id-ID", { maximumFractionDigits: 2 }).format(q);
 }
