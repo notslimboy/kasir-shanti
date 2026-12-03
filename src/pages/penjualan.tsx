@@ -1443,9 +1443,9 @@ export function PenjualanPage() {
                   aria-sort={urutan?.kolom === "customer" ? (urutan.arah === "asc" ? "ascending" : "descending") : "none"}
                   className="sticky left-0 top-0 z-30 w-[240px] min-w-[240px] max-w-[240px] border-r border-border bg-card pb-2 pt-2 text-left font-semibold"
                 >
-                  <div className="flex items-center gap-1">
+                  <div className="flex items-start gap-1">
                     {status !== "hapus" ? (
-                      <div data-checkbox-control onClick={(event) => event.stopPropagation()}>
+                      <div data-checkbox-control onClick={(event) => event.stopPropagation()} className="mt-[2px]">
                         <Checkbox
                           checked={semuaTerpilih}
                           indeterminate={jumlahTerpilih > 0 && !semuaTerpilih}
@@ -1523,7 +1523,7 @@ export function PenjualanPage() {
                       strukTerpilih.has(s.id) ? "bg-muted/70" : "bg-card group-hover:bg-muted/50"
                     }`}
                   >
-                    <div className="flex min-w-0 items-center gap-1 leading-5">
+                    <div className="flex min-w-0 items-start gap-1 leading-5">
                       <NamaCustomerPinned teks={s.customer} />
                       {status !== "hapus" ? (
                         <div

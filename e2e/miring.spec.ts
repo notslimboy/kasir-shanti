@@ -88,6 +88,43 @@ async function pastikanPerilakuTabelResponsif(page: import("@playwright/test").P
         return { lines, height: Math.round(row.getBoundingClientRect().height) };
       }),
     );
+  const alignmentCheckbox = await page
+    .locator("tbody tr:not(:has(td[colspan]))")
+    .evaluateAll((rows) =>
+      rows.map((row) => {
+        const text = row.querySelector("td span.line-clamp-2")!;
+        const checkbox = row.querySelector('td label > span[aria-hidden="true"]')!;
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        const firstLine = [...range.getClientRects()].find((rect) => rect.width > 0)!;
+        const checkboxBox = checkbox.getBoundingClientRect();
+        return {
+          name: text.textContent?.trim(),
+          lines: new Set([...range.getClientRects()].filter((rect) => rect.width > 0).map((rect) => Math.round(rect.top))).size,
+          offset: Math.round((checkboxBox.top - firstLine.top) * 100) / 100,
+          rowHeight: Math.round(row.getBoundingClientRect().height),
+        };
+      }),
+    );
+  console.log(`checkbox alignment ${width}px`, alignmentCheckbox);
+  expect(
+    Math.max(...alignmentCheckbox.map((row) => row.offset)) -
+      Math.min(...alignmentCheckbox.map((row) => row.offset)),
+    `checkbox tidak sejajar dengan baris teks pertama pada ${width}px`,
+  ).toBeLessThanOrEqual(1);
+  const headerAlignment = await page.getByRole("columnheader", { name: "Customer" }).evaluate((header) => {
+    const checkbox = header.querySelector('label > span[aria-hidden="true"]')!;
+    const label = header.querySelector("button span")!;
+    const range = document.createRange();
+    range.selectNodeContents(label);
+    const firstLine = [...range.getClientRects()].find((rect) => rect.width > 0)!;
+    return Math.round((checkbox.getBoundingClientRect().top - firstLine.top) * 100) / 100;
+  });
+  console.log(`header checkbox offset ${width}px`, headerAlignment);
+  expect(
+    Math.abs(headerAlignment - alignmentCheckbox.find((row) => row.lines === 1)!.offset),
+    `checkbox header tidak sejajar dengan baris teks pertama pada ${width}px`,
+  ).toBeLessThanOrEqual(1);
   for (const nama of NAMA_CUSTOMER_DUA_BARIS) {
     const cellText = page
       .locator("tbody tr:not(:has(td[colspan]))")
@@ -155,6 +192,8 @@ async function pastikanPerilakuTabelResponsif(page: import("@playwright/test").P
   expect(scrollMetrics.scrollHeight, `tabel tidak bisa scroll vertikal pada ${width}px`).toBeGreaterThan(
     scrollMetrics.clientHeight,
   );
+  await page.screenshot({ path: `test-results/customer-column-full-${width}.png` });
+  await region.screenshot({ path: `test-results/customer-column-table-${width}.png` });
   await region.evaluate((el) => { el.scrollTop = 150; });
   await expect.poll(() => region.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
   const afterScroll = await Promise.all([headerSticky.boundingBox(), rowSticky.boundingBox()]);
