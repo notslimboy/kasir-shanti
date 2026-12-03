@@ -24,6 +24,38 @@ Start with `_forAI/README.md` for the parser side.
   (`Transfer`, `QRIS`, `Tunai`, `Debit`), output filenames
   (`Order-tanggal 4 Jul 2026.csv`).
 
+## Ask First, Do Not Guess (applies to every agent)
+
+The owner has said this twice, after two different failures. Treat it as a hard
+rule, not a preference.
+
+- **Ask before deciding.** If the evidence does not settle a question, stop and
+  ask. Do not pick the most plausible option and continue.
+- **Never invent a value.** Timestamps, prices, customer names, ongkir, item
+  names, and quantities must come from evidence or from the owner. An invented
+  time is a wrong struk: a real one was placed at `09.00` because the message had
+  no clock, and it was actually `08.13`.
+- **A conflict is a question, not a coin flip.** Two sources that disagree
+  (`Mulyosari Timur 98` vs `89`, chat timestamps vs a screenshot) mean ask, not
+  "pick the newer one".
+- **Anything that changes money, identity, or what the kitchen cooks** needs
+  confirmation before it is written: a customer override, a price, a merged
+  order, a cancelled item, a stock allocation.
+- **Ask with options, not open questions.** Offer the two or three readings you
+  actually see, say which you would pick and why, and let the owner choose.
+- **Record the answer where the next person will find it** — `keputusan-cakupan.csv`
+  in the bundle, a CSV `note`, or the config file. A decision that only exists in
+  chat history will be re-litigated or silently reversed.
+- **Prefer the mechanical answer.** If a script can compare two files and settle
+  it, do that instead of reasoning about it. Reasoning is for what the files
+  cannot express.
+
+The two failure modes to keep in mind, both real:
+
+1. **Guessing** — a plausible choice written as fact, and it was wrong.
+2. **Silence** — a detected order dropped without anyone noticing, because no
+   check ever asked whether it was there.
+
 ---
 
 # Part 1 — WhatsApp Order Parsing

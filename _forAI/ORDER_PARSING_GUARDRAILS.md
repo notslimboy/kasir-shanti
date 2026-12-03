@@ -40,6 +40,16 @@ For any exact date-time range, run `../scripts/prepare_order_parse_context.py` f
 
 The newest explicit user instruction wins. Never carry a prior day, menu, filename, or write mode into a corrected request.
 
+### Ask, never guess
+
+If the evidence does not settle a question — a conflicting address, a missing
+timestamp, an item that is not on the menu, two customers that both fit — stop
+and ask the owner. Offer the readings you actually see, name the one you would
+pick, and let them decide. A `[PERLU REVIEW]` row or a question is always cheaper
+than a wrong struk. Never invent a time, a price, a customer, or an item name.
+Write the answer down in `<bundle>/keputusan-cakupan.csv` so it is not
+re-litigated tomorrow.
+
 ## 2. Source Coverage Rules
 
 - A date-range audit must read both `Chat1.txt` and `Chat2.txt` in the exact requested range. They are one combined chronological source.
