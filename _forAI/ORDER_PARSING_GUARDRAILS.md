@@ -101,5 +101,42 @@ Do not finalize until all checks pass:
 - repeated screenshots/rechats do not make duplicate orders
 - all accepted groups are in ascending timestamp order and their item rows are consecutive
 - append/new-file action matches the user's latest instruction and previous rows are safe
+- `scripts/cek_cakupan_order.py` exits 0 for this bundle (see section 8)
 
 When anything remains uncertain, do not guess. Mark `[PERLU REVIEW]` or ask the user before writing.
+
+## 8. Forward Coverage Check (mandatory, mechanical)
+
+**Incident, 2 Dec 2026.** `Bu Ars` wrote two order messages (`Chat 2.txt:10933` at
+03.49 and `:10951` at 05.15) for `Murni Arsitektur`. The parser detected the
+sender, `customer-terdeteksi.csv` matched it with 5 item candidates, and the
+final CSV contained none of it. Nobody noticed until the owner did.
+
+The check that ran that day only asked the reverse question: *is every customer
+in the CSV present in `customers.csv`?* That question is satisfied by an empty
+CSV. The question that catches a miss is the other direction: **is every sender
+the parser detected represented in the CSV?**
+
+Rules:
+
+- Before finalizing, run:
+
+  ```bash
+  python3 scripts/cek_cakupan_order.py \
+      --bundle "orderan/hasil-parser/<range>" \
+      --csv "orderan/<bulan>/Order-tanggal <range>.csv"
+  ```
+
+  It compares `customer-terdeteksi.csv` against the final CSV, and exits 1 when
+  a detected sender has zero rows.
+- Never finalize while it exits non-zero.
+- A detected sender that is genuinely not an order — a price question, chit-chat,
+  a deleted message — must be recorded in `<bundle>/keputusan-cakupan.csv` with a
+  reason. A gap you cannot explain is a miss until proven otherwise.
+- When the AI deliberately overrides the matcher (for example the body says
+  `Mulyosari BPD B-22` while the contact name matches `BPD B 22`), record that
+  override there too. The file is the audit trail for every sender that is
+  detected but absent from the CSV.
+- Do not rebuild the order list from memory, from a previous chat summary, or
+  from the assistant's own earlier message. Build it from `chat-range.txt`, then
+  let the checker compare the files.

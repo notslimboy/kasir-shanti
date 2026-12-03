@@ -89,6 +89,44 @@ QA gate → final CSV
    evidence (through `chat-range.txt`, never by loading `Chat1.txt`/`Chat2.txt`
    in full).
 
+## ⚠️ Critical Failure Log (2 Dec 2026)
+
+### What Went Wrong
+
+The final CSV for 1–2 Dec omitted `Bu Ars` / `Murni Arsitektur` entirely. Her two
+order messages were in `chat-range.txt` (`Chat 2.txt:10933` at 03.49 and
+`:10951` at 05.15), and `customer-terdeteksi.csv` listed her with 5 item
+candidates. Not one row reached the CSV.
+
+### Root Cause
+
+The QA check only asked the reverse question: *does every customer in the CSV
+exist in `customers.csv`?* That check passes on an empty CSV. It can never catch
+a sender that was detected and then dropped.
+
+The order list was also rebuilt from the assistant's own reading of the chat
+rather than from a mechanical comparison of the two files.
+
+### New Rule — forward coverage
+
+Before finalizing any order CSV, run:
+
+```bash
+python3 scripts/cek_cakupan_order.py \
+  --bundle "orderan/hasil-parser/<range>" \
+  --csv "orderan/<bulan>/Order-tanggal <range>.csv"
+```
+
+- It compares `customer-terdeteksi.csv` against the final CSV and exits **1** if
+  any detected sender has zero rows. Never finalize while it exits non-zero.
+- A detected sender that truly is not an order (price question, chit-chat,
+  deleted message) goes into `<bundle>/keputusan-cakupan.csv` with a reason. An
+  unexplained gap counts as a miss.
+- Deliberate overrides of the customer matcher are recorded there too, so the
+  next person can see why the CSV says `Mulyosari BPD B-22` when the matcher
+  picked `BPD B 22`.
+- This applies to **every** customer, not just the ones that look suspicious.
+
 ### Customer Matching Lessons
 
 ❌ Do NOT stop at an UNMATCHED row in `customer-terdeteksi.csv`
@@ -153,6 +191,20 @@ python3 scripts/prepare_order_parse_context.py \
   `customer,chatDate,payment,ongkir,item,quantity,harga,note,sendNote`
 - Sort order groups ascending by each group's final order timestamp
 - QA: row count, no duplicates, exact menu names
+- **Mandatory before finalizing — forward coverage:**
+
+  ```bash
+  python3 scripts/cek_cakupan_order.py \
+    --bundle "orderan/hasil-parser/<range>" \
+    --csv "orderan/<bulan>/Order-tanggal <range>.csv"
+  ```
+
+  This is the check that catches a *dropped* order: it compares
+  `customer-terdeteksi.csv` against the final CSV and exits 1 if any detected
+  sender has zero rows. Do not finalize while it exits non-zero. Every sender
+  that is detected but absent from the CSV must be explained in
+  `<bundle>/keputusan-cakupan.csv`. See the 2 Dec 2026 failure log above for why
+  the reverse check (CSV → `customers.csv`) is not enough.
 
 ### Limited Stock (optional, after Phase 2)
 
