@@ -1771,7 +1771,7 @@ export function PenjualanPage() {
       </Modal>
 
       {/* Konfirmasi batalkan lunas.
-          Tidak bisa dibalik dari sini — harus通过 Tandai Lunas lagi. */}
+          Tidak bisa dibalik dari sini — harus lewat Tandai Lunas lagi. */}
       <Modal
         open={konfirmasiBatalLunas !== null}
         onClose={() => setKonfirmasiBatalLunas(null)}
