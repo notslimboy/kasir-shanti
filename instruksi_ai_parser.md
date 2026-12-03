@@ -63,6 +63,38 @@ model context. Only the local script reads those two raw files.
 7. Show the KOT recap (see `## KOT Recap`) after the CSV. The recap is part of
    the deliverable, not an optional courtesy.
 
+## Triple Check (mandatory, three separate passes)
+
+One read-through is not enough. Two real orders have already been dropped by an
+agent that believed it had checked: `Bu Ars` / `Murni Arsitektur` (1–2 Dec) and
+`Santi BAPKM` (2–3 Dec). Both were in `chat-range.txt`. Neither was in the CSV.
+The owner now requires three distinct passes, and each one must actually be run —
+"already looked" is not a pass.
+
+**Pass 1 — sender level (mechanical).**
+
+```bash
+python3 scripts/cek_cakupan_order.py --bundle <bundle> --csv <final csv>
+```
+
+Every sender in `customer-terdeteksi.csv` must have rows in the CSV. Anything
+absent must be explained in `<bundle>/keputusan-cakupan.csv`. Do not continue
+while it exits non-zero.
+
+**Pass 2 — structure and values (mechanical).** Read the final CSV back:
+exactly 9 columns and the required header, groups ascending and consecutive,
+one group per customer (no customer with two struks), no duplicate rows, every
+`customer` present in `customers.csv`, every `ongkir` equal to that customer's
+`default_shipping`, every item an exact menu name, every quantity a positive
+number, and no group outside the requested range.
+
+**Pass 3 — item level.** Every menu word a sender writes in `chat-range.txt` must
+appear in that customer's rows. Sender-level coverage cannot see this: a customer
+can be present with the wrong items. Compare per sender, not per file.
+
+Only when all three pass may the CSV be finalized. State in the report that all
+three were run, and what each one returned.
+
 The work bundle lives in `orderan/hasil-parser/<date range>/` and must never
 modify a final order CSV. Its main files:
 

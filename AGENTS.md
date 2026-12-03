@@ -238,6 +238,21 @@ python3 scripts/prepare_order_parse_context.py \
   `<bundle>/keputusan-cakupan.csv`. See the 2 Dec 2026 failure log above for why
   the reverse check (CSV → `customers.csv`) is not enough.
 
+- **Mandatory — three passes, run separately.** Two orders have already been
+  dropped by an agent that believed it had checked: `Bu Ars` (1–2 Dec) and
+  `Santi BAPKM` (2–3 Dec). Both were in `chat-range.txt`, neither reached the
+  CSV. "I already looked" is not a pass. Run all three and say so in the report:
+
+  1. **Sender level** — `scripts/cek_cakupan_order.py` exits 0.
+  2. **Structure and values** — read the CSV back: 9 columns, groups ascending
+     and consecutive, one group per customer, no duplicates, every `customer` in
+     `customers.csv`, every `ongkir` equal to that customer's
+     `default_shipping`, every item an exact menu name, no group outside the
+     range.
+  3. **Item level** — every menu word a sender writes in `chat-range.txt` appears
+     in that customer's rows. Sender-level coverage cannot see this: a customer
+     can be present with the wrong items.
+
 ### Limited Stock (optional, after Phase 2)
 
 ```bash
