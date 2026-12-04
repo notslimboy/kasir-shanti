@@ -280,11 +280,18 @@ All in the repo root and **gitignored** (real customer data):
 
 | File | Status | How it is produced |
 | --- | --- | --- |
-| `Chat1.txt` | copied over from the old repo | WhatsApp export |
-| `Chat2.txt` | copied over from the old repo | WhatsApp export |
+| `Chat1.txt` | copied over from the old repo | WhatsApp export, **order group** |
+| `Chat2.txt` | copied over from the old repo | WhatsApp export, **order group** |
 | `customers.csv` | copied over from the old repo | `python3 update_customers_csv.py` |
 | `menu-harian.csv` | copied over from the old repo | app menu export |
 | `orderan/` | present (`.gitkeep`) | created by the script |
+
+> **`Chat1.txt` / `Chat2.txt` are the order GROUP chats** — many senders per
+> file, the store posting as `Shanti Catering`. Customers who order by private
+> message never appear there; those orders arrive only as screenshots. So a
+> sender missing from the export is normal and is **not** evidence of a missed
+> order. Both channels are needed for a complete day; the export covers the
+> group, the screenshots cover private chats.
 
 > If `customers.csv` is missing: `python3 update_customers_csv.py` (pulls from
 > Supabase). **Never** run it in the routine parsing path — it is separate

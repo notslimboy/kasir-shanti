@@ -53,6 +53,7 @@ re-litigated tomorrow.
 ## 2. Source Coverage Rules
 
 - A date-range audit must read both `Chat1.txt` and `Chat2.txt` in the exact requested range. They are one combined chronological source.
+- **Those two files are the order GROUP chats.** One file holds many senders and the store posts to them as `Shanti Catering`. Customers who order by private message are not in them at all; their orders arrive only as screenshots. So "this sender never appears in `Chat1.txt`/`Chat2.txt`" proves nothing — do not report it as a gap in the export and do not treat it as a missed order. Reconcile the two channels instead: the export covers the group, the screenshots cover private chats, and both are needed for a complete day.
 - Include only evidence inside the range. Do not use a nearby date, a day label such as `Hari Ini`, or an unrelated screenshot as a substitute for a timestamp.
 - Parse screenshots only when the user explicitly asks to add their contents. A screenshot can repeat an already-recorded order; compare it before adding anything.
 - If a screenshot/direct message has no reliable timestamp, leave `chatDate` blank and place it after timestamped records. Do not fabricate a time.

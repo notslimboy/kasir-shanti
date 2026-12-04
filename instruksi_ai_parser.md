@@ -106,6 +106,13 @@ modify a final order CSV. Its main files:
 
 ## Sources and Scope
 
+- **`Chat1.txt` and `Chat2.txt` are the ORDER GROUP chats, not the store's whole
+  inbox.** Many senders appear in one file and the store posts to them as
+  `Shanti Catering`; that is what a group export looks like. Customers who order
+  by private message are **not** in these files at all — their orders reach the
+  parser only through screenshots the user supplies. A sender being absent from
+  `Chat1.txt`/`Chat2.txt` is therefore normal and is never, by itself, evidence
+  that an order is missing. See `_forAI/ORDER_PARSING_GUARDRAILS.md` §2.
 - `Chat1.txt` and `Chat2.txt` must be inspected as one chronology. If either is
   missing, empty, or unreadable, do not finalize.
 - Only messages between the inclusive start and end timestamps may enter.
